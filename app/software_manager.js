@@ -1460,6 +1460,9 @@ class PluginManager {
                     ...process.env,
                     PLUGIN_PATH: pluginPath,
                     PLUGIN_NAME: pluginName,
+                    SANRENJZ_MARKET_LICENSE_SDK: path.join(__dirname, 'plugin-market-license.js'),
+                    SANRENJZ_LICENSE_DATA: app.getPath('userData'),
+                    SANRENJZ_LICENSE_ENTRY: 'tools:' + path.relative(this.pluginDir, pluginPath).split(path.sep).join('/'),
                     PLUGIN_CONFIG: JSON.stringify(pluginConfig)
                 }
             });

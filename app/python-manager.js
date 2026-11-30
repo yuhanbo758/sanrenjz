@@ -13,7 +13,7 @@ const SUPPORT_DIR = path.join(__dirname, 'python-support');
 // 只识别已核实的标准模板，不能把恰好调用同名 helper 的自定义启动器覆盖掉。
 const LEGACY_HELPER_HASHES = {
     'VBS运行.vbs': new Set(['d3ec37be1aa7d2122b5ce7ea0e7019cd1ad14d4c0f5aab86afb9e13c681ab6ec', '1584240a02548b1f101c6226a58f2945387575e5b597121ea7f2c59536f1380f', '9338b7da490fb9546b81d250cf4d258b1ad1ec8a4e0c642557eccc0960389a7b', 'e1be5e05f6d470aed2fd8fc1fcef098a5568cacf778eb33ab918d6e41b5ceba3']),
-    'standalone_launcher.py': new Set(['de48adef7be52d9b62f458c4cfa9f7882337e898b984d6ced1db74b593fe1a03', '450f4fee41308c01555625979c7a768485ee98b8b462d86fdb7fb66aa7daf0f2']),
+    'standalone_launcher.py': new Set(['31a17eaa9dcafc7b89d8a8fd7b6b5059bd6f73654d5d39aca249450a42e71ae6', 'de48adef7be52d9b62f458c4cfa9f7882337e898b984d6ced1db74b593fe1a03', '450f4fee41308c01555625979c7a768485ee98b8b462d86fdb7fb66aa7daf0f2']),
     'plugin_config_runtime.py': new Set(['5c4c795b7ce8fdaa63bc62cd847657bba3053ea3e8f342ab2c963f1a8ea94942'])
 };
 
@@ -143,13 +143,13 @@ class PythonManager {
         if (metadata.main_file !== undefined) {
             if (typeof metadata.main_file !== 'string') throw failure('插件 main_file 必须为文件名', 'PLUGIN_INVALID');
             const entry = path.resolve(folder, metadata.main_file);
-            if (!inside(folder, entry) || !/\.(py|enc)$/i.test(entry) || !fs.existsSync(entry) || !fs.statSync(entry).isFile() || !inside(fs.realpathSync(folder), fs.realpathSync(entry))) {
-                throw failure('Python 插件入口必须为插件目录内存在的 .py 或 .enc 文件', 'PLUGIN_INVALID');
+            if (!inside(folder, entry) || !/\.(pyw?|enc)$/i.test(entry) || !fs.existsSync(entry) || !fs.statSync(entry).isFile() || !inside(fs.realpathSync(folder), fs.realpathSync(entry))) {
+                throw failure('Python 插件入口必须为插件目录内存在的 .py、.pyw 或 .enc 文件', 'PLUGIN_INVALID');
             }
             return [{ entry, metadata }];
         }
         const candidates = fs.readdirSync(folder, { withFileTypes: true })
-            .filter((entry) => entry.isFile() && /\.(py|enc)$/i.test(entry.name) && !['plugin_config_runtime.py', 'standalone_launcher.py'].includes(entry.name))
+            .filter((entry) => entry.isFile() && /\.(pyw?|enc)$/i.test(entry.name) && !['plugin_config_runtime.py', 'standalone_launcher.py'].includes(entry.name))
             .map((entry) => path.join(folder, entry.name));
         const main = candidates.find((entry) => path.basename(entry) === '__main__.py');
         if (main) return [{ entry: main, metadata }];
@@ -192,7 +192,7 @@ class PythonManager {
             try {
                 if (entry.isDirectory()) {
                     for (const candidate of this._entries(target)) items.push(this._item(candidate.entry, target, candidate.metadata));
-                } else if (entry.isFile() && /\.(py|enc)$/i.test(entry.name)) {
+                } else if (entry.isFile() && /\.(pyw?|enc)$/i.test(entry.name)) {
                     items.push(this._item(target, this.pluginDir, {}, true));
                 }
             } catch (error) {
@@ -216,7 +216,7 @@ class PythonManager {
         if (stat.isDirectory()) {
             validateTree(source);
             this._entries(source, { strict: true });
-        } else if (!stat.isFile() || !/\.(py|enc)$/i.test(source)) {
+        } else if (!stat.isFile() || !/\.(pyw?|enc)$/i.test(source)) {
             throw failure('请选择 Python 文件或 Python 插件文件夹', 'PLUGIN_INVALID');
         }
         fs.mkdirSync(this.pluginDir, { recursive: true });
@@ -239,7 +239,7 @@ class PythonManager {
                 if (!fs.existsSync(path.join(prepared, 'settings.json'))) {
                     fs.writeFileSync(path.join(prepared, 'settings.json'), JSON.stringify({ name: path.basename(source), main_file: path.relative(prepared, candidate.entry) }, null, 2), 'utf8');
                 }
-                if (/\.py$/i.test(candidate.entry)) this._installStandardHelpers(prepared);
+                if (/\.pyw?$/i.test(candidate.entry)) this._installStandardHelpers(prepared);
             }
             result = importLocalSoftware(prepared, this.pluginDir, activePaths.map(file => fs.realpathSync(file)), this._configRoot());
         } finally {
@@ -313,7 +313,7 @@ class PythonManager {
         if (metadata.main_file === undefined && candidates.length !== 1) {
             return { folder, updated: false, reason: 'ambiguous-entry', files: [] };
         }
-        if (!/\.py$/i.test(candidates[0].entry)) return { folder, updated: false, reason: 'encrypted-entry', files: [] };
+        if (!/\.pyw?$/i.test(candidates[0].entry)) return { folder, updated: false, reason: 'encrypted-entry', files: [] };
         const candidateIds = candidates.map((candidate) => 'python:' + path.relative(this.pluginDir, candidate.entry).split(path.sep).join('/'));
         if ([...this.running.values()].some((record) => inside(folder, record.item.path, true)) || candidateIds.some((id) => this.pending.has(id))) throw failure('请先停止插件再更新启动器', 'PLUGIN_RUNNING');
         const result = this._installStandardHelpers(folder);

@@ -36,7 +36,7 @@ test('商店 Cookie 认证优先，使用同一 Session 且不读取旧令牌', 
     const result = await f.client.snapshot();
     assert.equal(result.authenticated, true); assert.equal(result.user.username, '测试用户');
     assert.equal(result.user.password, undefined); assert.equal(result.access.tools.member, true); assert.equal(result.access.python.member, false);
-    assert.equal(result.canDownloadUpdates, false); assert.equal(f.reads(), 0); assert.equal(f.calls.length, 3);
+    assert.equal(result.canDownloadUpdates, true); assert.equal(f.reads(), 0); assert.equal(f.calls.length, 3);
     for (const call of f.calls) { assert.equal(call.session, f.fakeSession); assert.equal(call.useSessionCookies, true); assert.equal(call.redirect, 'error'); assert.equal(call.headers.Authorization, undefined); }
 });
 test('仅 Cookie 明确401时兼容已有Bearer，不在网络错误或503时降级', async () => {
@@ -53,6 +53,19 @@ test('两类权限查询互相隔离，失败不抹掉已确认账号', async ()
     const f = fixture(call => call.url.includes('/me?') ? { body: profile } : call.url.includes('tools') ? { status: 503, body: {} } : { body: { entitlements: { activeMemberships: [{ planKey: 'python' }] } } });
     const result = await f.client.snapshot();
     assert.equal(result.authenticated, true); assert.deepEqual(result.access.tools, { available: false, member: false }); assert.equal(result.access.python.member, true);
+    assert.equal(result.canDownloadUpdates, true);
+});
+
+test('任一类别有效会员可用COS；未登录、待确认或查询失败缓存均不放行', () => {
+    const { canUseMemberUpdates } = require('../app/shop-account');
+    for (const category of ['tools', 'python']) {
+        const snapshot = { authenticated: true, access: { [category]: { available: true, member: true } } };
+        assert.equal(canUseMemberUpdates(snapshot), true);
+        assert.equal(canUseMemberUpdates({ ...snapshot, authenticated: false }), false);
+        assert.equal(canUseMemberUpdates({ ...snapshot, verificationFailed: true }), false);
+        assert.equal(canUseMemberUpdates({ ...snapshot, access: { [category]: { available: false, member: true } } }), false);
+    }
+    assert.equal(canUseMemberUpdates({ authenticated: true, access: { tools: { available: true, member: false } } }), false);
 });
 test('HTTP200空响应或HTML不能误判为登录成功', async () => {
     for (const body of [{}, '<html>login</html>']) {

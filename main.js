@@ -141,6 +141,7 @@ let accountRefreshTimer = null;
 let accountLoggingOut = false;
 let accountSessionSuppressed = false;
 let builtinSessionEventsBound = false;
+let desktopMarket, lastMemberCheck = 0;
 
 function trackSuperPanelChildWindow(windowInstance) {
     if (!windowInstance) {
@@ -468,6 +469,13 @@ async function refreshAccountState() {
     if (accountLoggingOut || accountSessionSuppressed || generation !== accountSnapshotGeneration) return cachedAccount;
     cachedAccount = snapshot;
     sendRendererEvent('account:changed', snapshot);
+    if (snapshot.reason === 'session_revoked') {
+        accountSessionSuppressed = true;
+        clearAccountToken();
+        await clearShopSession().catch(() => {});
+    } else if (snapshot.authenticated) {
+        desktopMarket?.autoActivate(snapshot).catch(() => {});
+    }
     return snapshot;
 }
 
@@ -503,7 +511,7 @@ async function loadAccountSnapshotFromSession() {
 
 async function fetchToolsAccess() {
     const snapshot = await loadAccountSnapshotFromSession();
-    return { authenticated: snapshot.authenticated, access: snapshot.access || {}, canDownloadUpdates: false };
+    return { authenticated: snapshot.authenticated, access: snapshot.access || {}, canDownloadUpdates: snapshot.verificationFailed !== true && snapshot.canDownloadUpdates === true };
 }
 
 async function loadAccountSnapshot() { return loadAccountSnapshotFromSession(); }
@@ -530,7 +538,10 @@ function getReleaseUpdates() {
     if (!releaseUpdates) releaseUpdates = new ReleaseUpdates({
         currentVersion: app.getVersion(), updatesDir: path.join(app.getPath('userData'), 'updates'),
         request: options => net.request(options),
-        emit: payload => sendRendererEvent('update:status', { source: 'github', ...payload })
+        memberRequest: options => net.request({ ...options, session: getBuiltinSession() }),
+        getMemberAccess: async () => (await fetchToolsAccess()).canDownloadUpdates,
+        readMemberToken: readAccountToken,
+        emit: payload => sendRendererEvent('update:status', payload)
     });
     return releaseUpdates;
 }
@@ -1471,6 +1482,43 @@ function showSuperPanel(options = {}) {
     }
 }
 
+// macOS 搜索入口启动插件时，以来源原生窗口身份保护一次焦点交接。
+const searchPluginLaunchHandoffs = new WeakMap();
+async function withSearchPluginLaunch(event, launch, getTargetWindow) {
+    if (process.platform !== 'darwin') return launch();
+    const origin = searchWindow && !searchWindow.isDestroyed() &&
+        event.sender === searchWindow.webContents ? searchWindow : null;
+    if (!origin) return launch();
+    const token = {};
+    searchPluginLaunchHandoffs.set(origin, token);
+    let result;
+    try {
+        result = await launch();
+        return result;
+    } finally {
+        if (searchPluginLaunchHandoffs.get(origin) === token) {
+            // 旧窗口的异步完成不得影响下一次呼出的窗口。
+            if (searchWindow === origin && !origin.isDestroyed()) {
+                if (result?.success === true) {
+                    origin.hide();
+                    lastSearchHotkeyTime = Date.now();
+                    // 复用窗口可能已有由搜索呼出触发的 500ms 失焦计时。
+                    // 在交接保护仍有效时聚焦明确的启动目标，不能等 800ms。
+                    const target = typeof getTargetWindow === 'function' ? getTargetWindow() : null;
+                    if (target && !target.isDestroyed()) {
+                        if (target.isMinimized()) target.restore();
+                        if (!target.isVisible()) target.show();
+                        target.focus();
+                    }
+                } else if (origin.isVisible()) {
+                    origin.focus();
+                }
+            }
+            searchPluginLaunchHandoffs.delete(origin);
+        }
+    }
+}
+
 // 创建搜索浮窗
 function createSearchWindow() {
     if (searchWindow && !searchWindow.isDestroyed()) {
@@ -1551,7 +1599,9 @@ function createSearchWindow() {
     // 失去焦点时关闭窗口（除非被钉住）
     const createdSearchWindow = searchWindow;
     createdSearchWindow.on('blur', () => {
-        if (searchWindow === createdSearchWindow && !createdSearchWindow.isDestroyed() && !isPinned && !macTextInsertion?.isInserting) {
+        if (searchWindow === createdSearchWindow && !createdSearchWindow.isDestroyed() &&
+            (process.platform !== 'darwin' || createdSearchWindow.isVisible()) &&
+            !searchPluginLaunchHandoffs.has(createdSearchWindow) && !isPinned && !macTextInsertion?.isInserting) {
             console.log('搜索窗口失去焦点，自动关闭');
             restoreFocusToLastActiveWindow();
             createdSearchWindow.close();
@@ -1560,6 +1610,7 @@ function createSearchWindow() {
 
     // 监听窗口关闭
     createdSearchWindow.on('closed', () => {
+        searchPluginLaunchHandoffs.delete(createdSearchWindow);
         // 旧原生窗口的排队事件不能清空下一次呼出创建的新窗口。
         if (searchWindow !== createdSearchWindow) return;
         searchWindow = null;
@@ -2491,7 +2542,7 @@ ipcMain.handle('register-plugin-features', async (event, pluginName, features) =
 });
 
 // 运行插件
-ipcMain.handle('run-plugin', async (event, pluginPath, features) => {
+ipcMain.handle('run-plugin', async (event, pluginPath, features) => withSearchPluginLaunch(event, async () => {
     try {
         if (mergedHost) {
             const python = (await mergedHost.python.list({ includeHidden: true })).find(p => p.id === pluginPath || p.path === pluginPath);
@@ -2521,7 +2572,16 @@ ipcMain.handle('run-plugin', async (event, pluginPath, features) => {
         console.error('运行插件失败:', error);
         return { success: false, error: error.message, code: error.code || '' };
     }
-});
+}, () => {
+    // 只接管本次路径对应的可见入口；截图等 startHidden 功能保持隐藏。
+    if (!pluginManager?.pluginMeta) return null;
+    for (const [name, meta] of pluginManager.pluginMeta) {
+        if (path.resolve(meta.pluginPath) !== path.resolve(pluginPath)) continue;
+        const feature = meta.pluginConfig?.features?.find(item => item.code === features?.[0]?.code);
+        return feature?.startHidden === true ? null : pluginManager.pluginWindows.get(name);
+    }
+    return null;
+}));
 
 // 停止插件
 ipcMain.handle('stop-plugin', async (event, pluginName) => {
@@ -3092,6 +3152,31 @@ ipcMain.handle('shop:open-member-center', async () => {
 });
 
 ipcMain.handle('shop:open-python-store', async () => { openBuiltinBrowserWindow(`${SHOP_BASE_URL}/python`, 'Python 插件商店'); return { success: true }; });
+
+desktopMarket = require(app.isPackaged ? path.join(process.resourcesPath, 'app', 'plugin-market-ipc.js') : './app/plugin-market-ipc')
+    .registerPluginMarket({ ipcMain, app, net: require('electron').net, safeStorage, shop: SHOP_BASE_URL, getSession: getBuiltinSession,
+        host: () => mergedHost, getMainWindow: () => mainWindow, openShop: openBuiltinBrowserWindow, send: sendRendererEvent,
+        openExternal: link => shell.openExternal(link), getAccount: loadAccountSnapshotFromSession,
+        pluginEntryId: async contents => {
+            const open = [...(pluginManager?.pluginWindows || [])].find(([, win]) => !win.isDestroyed() && win.webContents === contents);
+            if (!open || !contents.getURL().startsWith('file:')) return null;
+            const item = (await mergedHost.list(true)).find(row => row.engine === 'tools' && row.name === open[0]);
+            if (!item) return null;
+            const local = require('url').fileURLToPath(contents.getURL());
+            const relative = path.relative(item.path, local);
+            return !path.isAbsolute(relative) && !relative.startsWith('..') ? item.id : null;
+        } });
+
+function verifyForegroundAccount() {
+    if (!cachedAccount?.authenticated || accountLoggingOut || accountSessionSuppressed ||
+        !mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible() || Date.now() - lastMemberCheck < 5000) return;
+    lastMemberCheck = Date.now();
+    refreshAccountState().catch(() => {});
+}
+app.on('browser-window-focus', (_event, win) => { if (win === mainWindow) verifyForegroundAccount(); });
+const membershipTimer = setInterval(verifyForegroundAccount, 60000);
+membershipTimer.unref();
+app.once('will-quit', () => clearInterval(membershipTimer));
 
 ipcMain.handle('shop:open-tools-store', async () => {
     openBuiltinBrowserWindow(SHOP_TOOLS_STORE_URL);

@@ -10,7 +10,8 @@ const { PluginCatalog } = require('../app/plugin-catalog');
 const RealManager = require('../app/software_manager');
 const pythonModule = require('../app/python-manager');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sanrenjz-update-ui-'));
+assert(process.env.SANRENJZ_UPDATE_TEST_ROOT && process.env.SANRENJZ_UPDATE_TEST_RUN_ID, '必须由父测试分配隔离目录与运行标识');
+const root = path.resolve(process.env.SANRENJZ_UPDATE_TEST_ROOT);
 const profile = path.join(root, 'profile');
 const toolsDir = path.join(root, 'tools');
 const pythonDir = path.join(root, 'python');
@@ -56,11 +57,14 @@ let checkGate = false;
 let downloadGate = false;
 let corruptDownload = false;
 let stallDownload = false;
+let memberCategory = '';
+let cosVersion = nextVersion;
+let cosFailure = 0;
 const pendingChecks = [];
 const pendingDownloads = [];
 const requests = [];
 const opened = [];
-const report = { isolatedProfile: true, assertions: [], errors: [], networkIsMocked: true, installerIsMocked: true };
+const report = { runId: process.env.SANRENJZ_UPDATE_TEST_RUN_ID, isolatedProfile: true, assertions: [], errors: [], networkIsMocked: true, installerIsMocked: true };
 let quitCalls = 0;
 let openFailure = '';
 shell.openPath = async file => { opened.push({ type: 'path', file }); return openFailure; };
@@ -94,7 +98,8 @@ net.request = options => {
     request.followRedirect = () => {};
     request.abort = () => { aborted = true; request.emit('abort'); request.response?.destroy(); };
     request.end = () => {
-        requests.push({ url, headers });
+        requests.push({ url, headers, credentials: options.credentials, useSessionCookies: options.useSessionCookies,
+            usesShopSession: options.session === session.fromPartition('persist:sanrenjz-shop') });
         const send = () => {
             if (aborted) return;
             if (url === 'https://api.github.com/repos/yuhanbo758/sanrenjz/releases/latest' && networkFailure) {
@@ -104,7 +109,19 @@ net.request = options => {
             }
             let body;
             let statusCode = 200;
-            if (url === 'https://api.github.com/repos/yuhanbo758/sanrenjz/releases/latest') body = Buffer.from(JSON.stringify(release(latestVersion)));
+            if (url.startsWith('https://shop.sanrenjz.com/api/users/electron/')) {
+                if (!memberCategory) { statusCode = 401; body = Buffer.from('{}'); }
+                else body = Buffer.from(JSON.stringify(url.includes('/me?') ? { user: { id: 'isolated-member' } } : { canDownloadUpdates: url.includes(`typeCategory=${memberCategory}`) }));
+            }
+            else if (url === 'https://xz.sanrenjz.com/Download/sanrenjz/latest.json') {
+                statusCode = cosFailure || 200;
+                const name = `sanrenjz-${cosVersion}-win-x64.exe`;
+                body = Buffer.from(JSON.stringify({ schemaVersion: 1, repository: 'yuhanbo758/sanrenjz', version: cosVersion,
+                    draft: false, prerelease: false, releaseUrl: `https://github.com/yuhanbo758/sanrenjz/releases/tag/v${cosVersion}`,
+                    assets: [{ platform: 'win32', arch: 'x64', name, size: fixture.length, sha256: fixtureSha, url: `https://xz.sanrenjz.com/Download/sanrenjz/${name}` }] }));
+            }
+            else if (/^https:\/\/xz\.sanrenjz\.com\/Download\/sanrenjz\/sanrenjz-[^/]+-win-x64\.exe$/.test(url)) body = fixture;
+            else if (url === 'https://api.github.com/repos/yuhanbo758/sanrenjz/releases/latest') body = Buffer.from(JSON.stringify(release(latestVersion)));
             else if (/^https:\/\/github\.com\/yuhanbo758\/sanrenjz\/releases\/download\/v[^/]+\/SHA256SUMS\.txt$/.test(url)) body = Buffer.from(`${fixtureSha}  sanrenjz-${latestVersion}-win-x64.exe\n`);
             else if (/^https:\/\/github\.com\/yuhanbo758\/sanrenjz\/releases\/download\/v[^/]+\/sanrenjz-[^/]+-win-x64\.exe$/.test(url)) body = corruptDownload ? Buffer.from('bad-install') : fixture;
             else { statusCode = 404; body = Buffer.from('{}'); }
@@ -216,6 +233,44 @@ require('../main');
         await until(() => evaluate("!document.getElementById('update-install-btn').disabled"));
         check(true, '失败后可重新检查并下载成功');
 
+        memberCategory = 'python';
+        await click('update-check-btn');
+        await until(() => evaluate("!document.getElementById('update-check-btn').disabled"));
+        check(await evaluate("document.getElementById('update-source').textContent.includes('COS')"), '仅Python会员也可选择同版本COS源，界面显示实际来源');
+        await click('update-download-btn');
+        await until(() => evaluate("!document.getElementById('update-install-btn').disabled"));
+        check(fs.readFileSync(installer).equals(fixture), '会员COS下载通过真实主进程校验并接入原安装入口');
+        check(requests.filter(item => item.url.startsWith('https://xz.sanrenjz.com/')).every(item => item.usesShopSession && item.credentials === 'include' && item.useSessionCookies), 'COS请求使用商店Session及Cookie策略');
+        check(requests.filter(item => item.url.includes('github.com/')).every(item => !item.usesShopSession && item.credentials === 'omit' && !item.headers.Authorization), 'GitHub检查和下载不携带商店Session或认证头');
+        const futureVersion = `${currentParts[1]}.${currentParts[2]}.${BigInt(currentParts[3]) + 2n}`;
+        latestVersion = futureVersion;
+        await click('update-check-btn');
+        await until(() => evaluate("!document.getElementById('update-check-btn').disabled"));
+        check(await evaluate(`document.getElementById('update-source').textContent.includes('GitHub') && document.getElementById('update-message').textContent.includes(${JSON.stringify(futureVersion)})`), '会员在GitHub版本较新时优先GitHub');
+        latestVersion = nextVersion; cosVersion = futureVersion;
+        await click('update-check-btn');
+        await until(() => evaluate("!document.getElementById('update-check-btn').disabled"));
+        check(await evaluate(`document.getElementById('update-source').textContent.includes('COS') && document.getElementById('update-message').textContent.includes(${JSON.stringify(futureVersion)})`), '会员在COS版本较新时优先COS');
+        cosVersion = nextVersion; cosFailure = 567;
+        await click('update-check-btn');
+        await until(() => evaluate("!document.getElementById('update-check-btn').disabled"));
+        check(await evaluate("document.getElementById('update-source').textContent.includes('GitHub') && document.getElementById('update-message').textContent.includes('暂不可用')"), 'COS源失败时界面显示GitHub回退和原因');
+        cosFailure = 0;
+        await click('update-check-btn');
+        await until(() => evaluate("!document.getElementById('update-check-btn').disabled"));
+        memberCategory = '';
+        const cosTransfersBefore = requests.filter(item => item.url.startsWith('https://xz.sanrenjz.com/') && item.url.endsWith('.exe')).length;
+        await click('update-download-btn');
+        await until(() => evaluate("!document.getElementById('update-install-btn').disabled"));
+        check(requests.filter(item => item.url.startsWith('https://xz.sanrenjz.com/') && item.url.endsWith('.exe')).length === cosTransfersBefore, '下载前会员失效不发起COS包请求');
+        check(await evaluate("document.getElementById('update-source').textContent.includes('GitHub') && document.getElementById('update-message').textContent.includes('同版本')"), '会员失效回退同版本GitHub并同步界面来源');
+        const cosChecksBefore = requests.filter(item => item.url.endsWith('/latest.json')).length;
+        await click('update-check-btn');
+        await until(() => evaluate("!document.getElementById('update-check-btn').disabled"));
+        check(requests.filter(item => item.url.endsWith('/latest.json')).length === cosChecksBefore, '非会员检查更新不查询COS');
+        await click('update-download-btn');
+        await until(() => evaluate("!document.getElementById('update-install-btn').disabled"));
+
         extraWindow = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: true, contextIsolation: false } });
         await extraWindow.loadURL('data:text/html,<p>isolated unauthorized sender</p>');
         const unauthorized = await extraWindow.webContents.executeJavaScript("Promise.all(['update:check','update:download','update:install','update:cancel','update:open-release'].map(channel=>require('electron').ipcRenderer.invoke(channel).then(value=>value?.success===false,()=>true)))");
@@ -230,12 +285,15 @@ require('../main');
         check(fs.readFileSync(settingsFile).equals(initialSettings), '整个更新流程保持已有应用设置原字节不变');
         check(report.errors.length === 0, '更新真实 IPC 和界面无未处理异常');
         report.success = true;
+        fs.mkdirSync(output, { recursive: true });
+        fs.writeFileSync(path.join(output, 'dual-source-ui.png'), (await window.webContents.capturePage()).toPNG());
     } catch (error) {
         report.success = false;
         report.errors.push(error.stack || String(error));
     } finally {
         if (extraWindow && !extraWindow.isDestroyed()) extraWindow.destroy();
         fs.mkdirSync(output, { recursive: true });
+        report.completed = true;
         fs.writeFileSync(path.join(output, 'electron-report.json'), JSON.stringify(report, null, 2));
         console.log(JSON.stringify(report));
         app.isQuiting = true;

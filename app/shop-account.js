@@ -4,6 +4,12 @@ class ShopAccountError extends Error {
     constructor(message, status = 0) { super(message); this.status = status; }
 }
 
+function canUseMemberUpdates(snapshot) {
+    // 合并宿主升级由任一类别的实时有效会员授权，权限查询失败或缓存状态不能放行。
+    return snapshot?.authenticated === true && snapshot.verificationFailed !== true &&
+        ['tools', 'python'].some(category => snapshot.access?.[category]?.available === true && snapshot.access[category].member === true);
+}
+
 class ShopAccountClient {
     constructor({ net, getSession, baseUrl, readToken = () => '', timeoutMs = 15000 }) {
         Object.assign(this, { net, getSession, baseUrl, readToken, timeoutMs });
@@ -49,7 +55,9 @@ class ShopAccountClient {
                     response.on('end', () => {
                         const status = response.statusCode;
                         if (status < 200 || status >= 300) {
-                            finish(new ShopAccountError(status === 401 ? '登录已失效，请重新登录' : '账号服务暂时不可用，请稍后重试', status));
+                            const error = new ShopAccountError(status === 401 ? '登录已失效，请重新登录' : '账号服务暂时不可用，请稍后重试', status);
+                            try { if (JSON.parse(text + decoder.end())?.code === 'session_revoked') error.code = 'session_revoked'; } catch (_) {}
+                            finish(error);
                             return;
                         }
                         try { finish(null, JSON.parse(text + decoder.end())); }
@@ -68,7 +76,7 @@ class ShopAccountClient {
             try { me = await this.request('/api/users/electron/me?typeCategory=tools'); }
             catch (error) {
                 // 新统一账号使用 HttpOnly Cookie；只有明确未登录时才兼容旧 Bearer，避免旧令牌遮蔽有效会话。
-                if (error.status !== 401) throw error;
+                if (error.status !== 401 || error.code === 'session_revoked') throw error;
                 token = String(this.readToken() || '').trim();
                 if (!token) throw error;
                 me = await this.request('/api/users/electron/me?typeCategory=tools', token);
@@ -94,12 +102,15 @@ class ShopAccountClient {
             for (const key of ['id', '_id', 'nickname', 'name', 'username', 'email']) {
                 if (typeof user[key] === 'string') publicUser[key] = user[key].slice(0, 512);
             }
-            return { authenticated: true, user: publicUser, access, canDownloadUpdates: false, verificationFailed: false };
+            const snapshot = { authenticated: true, user: publicUser, access, verificationFailed: false };
+            const entitlement = (me?.data || me)?.entitlements;
+            snapshot.shopMember = typeof entitlement?.shopMember === 'boolean' ? entitlement.shopMember : null;
+            return { ...snapshot, canDownloadUpdates: canUseMemberUpdates(snapshot) };
         } catch (error) {
             return { authenticated: false, user: null, access: {}, canDownloadUpdates: false,
-                verificationFailed: error.status !== 401, error: error.message };
+                verificationFailed: error.status !== 401, ...(error.code === 'session_revoked' ? { reason: error.code } : {}), error: error.message };
         }
     }
 }
 
-module.exports = { ShopAccountClient, ShopAccountError };
+module.exports = { ShopAccountClient, ShopAccountError, canUseMemberUpdates };

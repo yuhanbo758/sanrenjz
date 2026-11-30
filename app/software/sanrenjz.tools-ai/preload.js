@@ -4,6 +4,8 @@ const { contextBridge, ipcRenderer, clipboard } = require('electron');
 const { createAiRuntime } = require('../../plugin_runtime/ai-runtime');
 const { listInstalledPluginCapabilities } = require('../../plugin_runtime/commander-plugin-catalog');
 const { decideRoute } = require('../../plugin_runtime/commander-jev');
+const { createToolProviderManager } = require('./tool-provider-client.cjs');
+const { createToolConversationStore } = require('./tool-conversation-store.cjs');
 const AI_SHARED_NAME = 'AI 共享配置中心';
 const ASSISTANT_SYSTEM_PROMPT = '你是余汉波AI助手。插件打开由外部总指挥实际执行；你不能自行打开设备上的插件。除非已有真实插件调用结果，不得声称插件已打开或任务已由插件完成。若用户要求的插件未被打开，应如实说明并继续提供有帮助的回答。';
 
@@ -14,6 +16,14 @@ const PLUGIN_NAME = '余汉波AI助手';
 const aiRuntimeForCatalog = createAiRuntime(PLUGIN_NAME, chunk => {
     if (typeof window.__aiRuntimeChunkListener === 'function') window.__aiRuntimeChunkListener(chunk);
 });
+const toolProviders = createToolProviderManager({
+    pluginRoot: path.resolve(__dirname, '..'),
+    invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+    complete: payload => aiRuntimeForCatalog.complete(payload),
+    cancelComplete: requestId => aiRuntimeForCatalog.cancel(requestId)
+});
+const toolConversations = createToolConversationStore(() => ipcRenderer.invoke('get-plugin-data-directory'));
+window.addEventListener('unload', () => { toolProviders.dispose().catch(() => {}); }, { once: true });
 try {
     contextBridge.exposeInMainWorld('aiAPI', aiRuntimeForCatalog);
 } catch (_) {
@@ -332,6 +342,10 @@ window.services = {
         return ipcRenderer.invoke('plugin-storage-set-async', PLUGIN_NAME, 'conversations-v1', remaining);
     },
     clearConversations: () => ipcRenderer.invoke('plugin-storage-remove-async', PLUGIN_NAME, 'conversations-v1'),
+    getToolConversations: () => toolConversations.list(),
+    saveToolConversation: conversation => toolConversations.save(conversation),
+    deleteToolConversation: conversationId => toolConversations.remove(conversationId),
+    clearToolConversations: () => toolConversations.clear(),
 
     showNotification: (body) => {
         if (Notification.permission === 'granted') {
@@ -528,6 +542,12 @@ window.services = {
 
     // 总指挥读取当前真实插件目录，程序小店新增或升级插件后无需维护硬编码清单。
     listInstalledPluginCapabilities: () => listInstalledPluginCapabilities(path.resolve(__dirname, '..')),
+
+    describeToolProvider: folder => toolProviders.describe(folder),
+    executeToolProvider: payload => toolProviders.execute(payload),
+    confirmToolProvider: payload => toolProviders.confirm(payload),
+    cancelToolProvider: requestId => toolProviders.cancel(requestId),
+    disposeToolProviders: sessionId => toolProviders.dispose(sessionId),
 
     // 总指挥：打开匹配的本地工具或把任务移交给 AI 插件处理。
     // 复用主进程 execute-super-panel-action 的插件调用通道：

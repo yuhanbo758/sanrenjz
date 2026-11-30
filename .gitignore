@@ -121,6 +121,12 @@ security-review.md
 /docs/legacy/
 /docs/merge-baseline.json
 
+/app/software/sanrenjz-tools-clipboard-history/
+/app/software/sanrenjz-tools-hongguo-drama/
+/app/software/sanrenjz-tools-mail/
+/app/software/sanrenjz-tools-task-planner/
+/app/python-software/big_qmt_bridge_launcher/
+
 # 新插件必须显式分类，只有公开清单允许进入 Git
 /app/software/*
 !/app/software/obsidian-surfing/

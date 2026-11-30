@@ -148,6 +148,17 @@
         }
 
         .message-body { overflow-wrap: anywhere; }
+        .tool-result-text, .tool-draft-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+        .tool-result-items { margin: 12px 0; padding-left: 24px; }
+        .tool-result-items li { padding: 8px 0; border-bottom: 1px solid #e2e8f0; }
+        .tool-item-title, .tool-draft-heading { font-weight: 600; }
+        .tool-item-detail, .tool-confirm-status { color: #64748b; font-size: 13px; }
+        .tool-draft-preview { margin-top: 14px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; }
+        .tool-draft-preview > div { overflow-wrap: anywhere; }
+        .tool-draft-body { margin-top: 12px; border-top: 1px solid #e2e8f0; padding-top: 10px; }
+        .tool-confirm-status { margin-top: 12px; }
+        .tool-confirm-button { margin-top: 8px; padding: 8px 12px; background: #1d4ed8; color: white; border: 0; border-radius: 6px; cursor: pointer; }
+        .tool-confirm-button:disabled { opacity: .6; cursor: default; }
         .message-actions {
             display: flex;
             justify-content: flex-end;
@@ -971,6 +982,7 @@
 
     <script src="../../plugin_runtime/ai-provider-manager.js"></script>
     <script src="../../plugin_runtime/commander-router.js"></script>
+    <script src="tool-provider-ui.js"></script>
     <script>
         // 聊天历史数组
         let chatHistory = [];
@@ -982,6 +994,77 @@
         let activeResponse = null;
         let historyRecords = [];
         let historyBusy = false;
+        let lastToolRoute = null;
+        let currentToolConversation = false;
+
+        function isToolFollowup(message) {
+            return typeof message === 'string' && message.length <= 100
+                && /^(?:第[一二三四五六七八九十百\d]+[封项条个]|继续(?:翻译|摘要|总结|查看|读取|处理|回复)|(?:翻译|读取|查看|回复)(?:这|那|上|第)|(?:修改|更新|发送|确认|取消|重写)(?:这|那|上|草稿|邮件|发送|$))/.test(message.trim());
+        }
+
+        async function dispatchRoute(route, message, userMessage) {
+            const container = document.getElementById('chatContainer');
+            const placeholder = document.createElement('div');
+            placeholder.className = 'message ai-message';
+            placeholder.textContent = `正在连接「${route.name}」…`;
+            container.appendChild(placeholder);
+            const requestId = createMessageId();
+            const sessionId = currentConversationId;
+            const state = { userId: userMessage.id, cancelled: false, element: placeholder,
+                cancel: () => window.services.cancelToolProvider(requestId) };
+            activeResponse = state;
+            try {
+                const provider = await window.services.describeToolProvider(route.folder);
+                if (state.cancelled || currentConversationId !== sessionId) return;
+                if (!provider) {
+                    placeholder.remove();
+                    const card = addDispatchCard(route, message);
+                    const result = await window.services.delegateToPlugin(route.folder, route.feature, message, { autoRun: route.autoRun === true });
+                    if (!state.cancelled) card.done(result);
+                    return;
+                }
+                placeholder.textContent = `「${provider.name || route.name}」正在处理…`;
+                const result = await window.services.executeToolProvider({ folder: route.folder, text: message, sessionId, requestId });
+                if (state.cancelled || currentConversationId !== sessionId) return;
+                lastToolRoute = route;
+                placeholder.remove();
+                const record = {
+                    id: createMessageId(), role: 'assistant', timestamp: new Date().toISOString(),
+                    content: AssistantToolUI.summarize(result), toolResult: AssistantToolUI.historySnapshot(result)
+                };
+                chatHistory.push(record);
+                const bubble = renderMessage(record, {
+                    liveResult: result,
+                    onConfirm: async confirmationId => {
+                        if (currentConversationId !== sessionId || !chatHistory.includes(record)) throw new Error('原对话已关闭或结果已撤回');
+                        if (activeResponse) throw new Error('请等待当前任务完成后再确认');
+                        const confirmationRequestId = createMessageId();
+                        const confirmationState = { userId: record.id, cancelled: false, element: bubble,
+                            cancel: () => window.services.cancelToolProvider(confirmationRequestId) };
+                        activeResponse = confirmationState;
+                        try {
+                            const outcome = await window.services.confirmToolProvider({ sessionId, confirmationId, requestId: confirmationRequestId });
+                            if (currentConversationId !== sessionId || confirmationState.cancelled) return { text: '原会话已结束，请检查插件中的实际操作状态。' };
+                            const sentRecord = { id: createMessageId(), role: 'assistant', timestamp: new Date().toISOString(),
+                                content: AssistantToolUI.summarize(outcome), toolResult: AssistantToolUI.historySnapshot(outcome) };
+                            chatHistory.push(sentRecord);
+                            renderMessage(sentRecord);
+                            persistConversation();
+                            return outcome;
+                        } finally { if (activeResponse === confirmationState) activeResponse = null; }
+                    }
+                });
+                persistConversation();
+            } catch (error) {
+                if (!state.cancelled && currentConversationId === sessionId) {
+                    placeholder.textContent = `插件工具未完成：${error.message}`;
+                    placeholder.style.color = '#b91c1c';
+                    if (!placeholder.isConnected) container.appendChild(placeholder);
+                }
+            } finally {
+                if (activeResponse === state) activeResponse = null;
+            }
+        }
 
         const DELEGATE_TARGETS = CommanderRouter.DEFAULT_AI_TARGETS;
 
@@ -1688,7 +1771,7 @@
             if (!forceLocal && !presetMessage) {
                 const routeText = currentFile
                     ? `${message || '处理这个附件'}\n[附件名称：${currentFile.name}；附件类型：${currentFile.type}]`
-                    : message;
+                    : lastToolRoute && isToolFollowup(message) ? `${lastToolRoute.name}：${message}` : message;
                 const decision = await detectDelegation(routeText);
                 if (decision.notice) {
                     routingNotice = decision.notice;
@@ -1699,17 +1782,11 @@
                     routingNotice = `Jev 选中了「${route.name}」，但当前插件调用通道不能转交附件；本轮交由当前 LLM 处理，未打开该插件。`;
                     addRoutingNotice(routingNotice);
                 } else if (route) {
-                    addMessage(message, true);
+                    currentToolConversation = true;
+                    const userMessage = addMessage(message, true);
                     input.value = '';
                     input.style.height = 'auto';
-                    const card = addDispatchCard(route, message);
-                    const result = await window.services.delegateToPlugin(
-                        route.folder,
-                        route.feature,
-                        message,
-                        { autoRun: route.autoRun === true }
-                    );
-                    card.done(result);
+                    await dispatchRoute(route, message, userMessage);
                     return;
                 }
             }
@@ -1826,12 +1903,18 @@
 
         function persistConversation() {
             const firstUser = chatHistory.find(item => item.role === 'user');
-            window.services.saveConversation({
+            const conversation = {
                 id: currentConversationId,
                 title: (firstUser?.content || '新对话').replace(/\s+/g, ' ').slice(0, 54),
                 updatedAt: new Date().toISOString(),
                 messages: chatHistory.map(item => ({ ...item, timestamp: new Date(item.timestamp).toISOString() }))
-            });
+            };
+            if (currentToolConversation) {
+                conversation.toolConversation = true;
+                window.services.saveToolConversation(conversation)
+                    .then(() => window.services.deleteConversation(conversation.id))
+                    .catch(() => window.services.showNotification('工具聊天记录保存失败，请保留当前窗口并重试'));
+            } else window.services.saveConversation(conversation);
         }
 
         function addMessage(content, isUser) {
@@ -1847,14 +1930,20 @@
             return message;
         }
 
-        function renderMessage(message) {
+        function renderMessage(message, toolOptions = {}) {
             document.querySelector('.chat-empty')?.remove();
             const div = document.createElement('div');
             div.className = `message ${message.role === 'user' ? 'user-message' : 'ai-message'}`;
             div.dataset.messageId = message.id;
             const body = document.createElement('div');
             body.className = 'message-body';
-            if (message.role === 'user') {
+            if (message.toolResult && message.role === 'assistant') {
+                AssistantToolUI.render(body, toolOptions.liveResult || message.toolResult, {
+                    allowConfirm: !!toolOptions.liveResult,
+                    onConfirm: toolOptions.onConfirm,
+                    history: !toolOptions.liveResult
+                });
+            } else if (message.role === 'user') {
                 body.textContent = message.content;
             } else {
                 body.innerHTML = formatResponse(message.content);
@@ -1892,6 +1981,7 @@
             if (activeResponse?.userId === messageId) {
                 activeResponse.cancelled = true;
                 activeResponse.reader?.cancel().catch(() => {});
+                activeResponse.cancel?.();
                 activeResponse.element.remove();
             }
             chatHistory.splice(index, 1);
@@ -2058,9 +2148,13 @@
         }
         
         function newChat() {
+            window.services.disposeToolProviders(currentConversationId).catch(() => {});
+            lastToolRoute = null;
+            currentToolConversation = false;
             if (activeResponse) {
                 activeResponse.cancelled = true;
                 activeResponse.reader?.cancel().catch(() => {});
+                activeResponse.cancel?.();
                 activeResponse = null;
             }
             chatHistory = [];
@@ -2154,7 +2248,8 @@
             modal.style.display = 'block';
             try {
                 // 历史列表只读取插件缓存；Markdown 导出是独立文件，不混入可清理的缓存列表。
-                historyRecords = window.services.getConversations()
+                const toolRecords = await window.services.getToolConversations();
+                historyRecords = [...window.services.getConversations().filter(item => !toolRecords.some(tool => tool.id === item.id)), ...toolRecords]
                     .filter(item => item?.id && item.messages?.length)
                     .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
                 renderHistoryList();
@@ -2225,7 +2320,8 @@
             historyBusy = true;
             renderHistoryList();
             try {
-                if (!await window.services.deleteConversation(conversation.id)) throw new Error('插件缓存写入失败');
+                if (!await (conversation.toolConversation ? window.services.deleteToolConversation(conversation.id)
+                    : window.services.deleteConversation(conversation.id))) throw new Error('插件缓存写入失败');
                 if (currentConversationId === conversation.id) newChat();
                 historyRecords = historyRecords.filter(item => item.id !== conversation.id);
             } catch (error) {
@@ -2244,6 +2340,7 @@
             renderHistoryList();
             try {
                 if (!await window.services.clearConversations()) throw new Error('插件缓存清理失败');
+                if (!await window.services.clearToolConversations()) throw new Error('工具聊天记录清理失败');
                 newChat();
                 historyRecords = [];
             } catch (error) {
@@ -2290,6 +2387,7 @@
         function restoreConversation(conversation) {
             newChat();
             currentConversationId = conversation.id;
+            currentToolConversation = conversation.toolConversation === true;
             chatHistory = (conversation.messages || []).map(item => ({ ...item, id: item.id || createMessageId() }));
             chatHistory.forEach(item => {
                 if (item.role === 'system') window.services.addSystemMessage(item.content);

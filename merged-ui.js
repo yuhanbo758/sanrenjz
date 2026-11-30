@@ -30,18 +30,27 @@
     }));
     document.querySelectorAll('.engine-tab').forEach(button => button.onclick = () => {
         currentEngine = button.dataset.engine;
+        const market = currentEngine === 'market';
+        document.getElementById('plugins-container').hidden = market;
+        document.getElementById('market-view').hidden = !market;
         document.querySelectorAll('.engine-tab').forEach(tab => { const active = tab === button; tab.classList.toggle('active', active); tab.setAttribute('aria-pressed', String(active)); });
         document.getElementById('python-quick-settings').hidden = currentEngine !== 'python';
         document.getElementById('engine-status').textContent = currentEngine === 'python' ? '双击或点击运行；解释器在设置中选择' : '双击打开工具';
         document.getElementById('search-box').placeholder = currentEngine === 'python' ? '搜索 py程序…' : '搜索效率工具…';
+        if (market) {
+            document.getElementById('engine-status').textContent = '';
+            document.getElementById('search-box').placeholder = '搜索插件市场…';
+            window.refreshPluginMarket();
+        }
         applySearch();
     });
-    const store = modal('unified-store-dialog', '插件商店', `<p>使用同一个程序小店账号，效率工具与 Python 的会员权限分别保留。</p><div id="store-membership" class="merge-status">未登录</div><div class="merge-actions"><button type="button" data-store="tools">效率工具</button><button type="button" data-store="python">py程序</button></div>`);
+    const store = modal('unified-store-dialog', '插件商店', `<div id="store-membership" class="merge-status">未登录</div><div class="merge-actions"><button type="button" data-store="tools">效率工具</button><button type="button" data-store="python">py程序</button></div>`);
     window.showUnifiedStore = async () => {
         store.showModal();
         try {
             const account = await call('account:me');
-            document.getElementById('store-membership').textContent = account.authenticated ? ['tools', 'python'].map((kind, i) => `${['效率工具', 'Python'][i]}：${!account.access?.[kind]?.available ? '查询失败' : account.access[kind].member ? '会员' : '普通用户'}`).join('　') : '未登录，可在商店中登录';
+            document.getElementById('store-membership').textContent = !account.authenticated ? '未登录，可在商店中登录' :
+                account.shopMember === true ? '全站会员' : account.shopMember === false ? '普通用户' : '全站会员状态待确认';
         } catch { document.getElementById('store-membership').textContent = '账号状态暂时无法读取'; }
     };
     store.querySelectorAll('[data-store]').forEach(button => button.onclick = () => busy(button, async () => { await call(`shop:open-${button.dataset.store}-store`); store.close(); }));

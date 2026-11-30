@@ -1,6 +1,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { createPublicKey } = require('crypto');
 const { spawnSync } = require('child_process');
 const { loadCatalog, auditPackage } = require('./audit-public-scope');
 
@@ -54,6 +55,16 @@ function parseBuildOptions(argv) {
 }
 function createStage({ root, stage, personal = [] }) {
     if (fs.existsSync(stage)) throw new Error('打包暂存目录已存在，请使用新目录');
+    if (fs.existsSync(path.join(root, 'app', 'plugin-market-license.js'))) {
+        // 发行包与独立 Python 插件共用验签公钥，打包前拒绝缺失、私钥或附加内容。
+        const issuerPath = path.join(root, 'app', 'python-support', 'market-license-public.pub');
+        if (!fs.existsSync(issuerPath)) throw new Error('缺少插件市场发行公钥 market-license-public.pub');
+        const pem = fs.readFileSync(issuerPath, 'utf8').replace(/\r\n/g, '\n').trim();
+        const issuer = createPublicKey(pem);
+        if (issuer.asymmetricKeyType !== 'ed25519' || issuer.export({ type: 'spki', format: 'pem' }).trim() !== pem) {
+            throw new Error('插件市场发行公钥必须是单一的 Ed25519 SPKI 公钥');
+        }
+    }
     const publicCatalog = loadCatalog(root, 'public');
     const privateCatalog = loadCatalog(root, 'private');
     for (const selected of personal) {

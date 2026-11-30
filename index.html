@@ -952,7 +952,7 @@
         }
 
         /* Plugins Container */
-        #plugins-container {
+        #plugins-container, #market-products {
             flex: 1;
             padding: 24px;
             display: grid;
@@ -1246,13 +1246,14 @@
                 <div class="account-dropdown" id="account-dropdown">
                     <div class="account-summary">
                         <div class="account-name" id="account-name">未登录</div>
-                        <div class="account-status" id="account-status">登录后分别查看两类会员状态</div>
+                        <div class="account-status" id="account-status">登录后查看全站会员状态</div>
                     </div>
                     <button id="account-avatar-select-btn" title="支持 PNG、JPG，最大 5 MB；仅保存在此设备">更改头像…</button>
                     <button id="account-avatar-reset-btn" disabled>恢复默认头像</button>
                     <div class="account-avatar-note">头像仅保存在本机</div>
                     <button id="account-login-btn">登录程序小店</button>
                     <button id="account-refresh-btn">刷新会员状态</button>
+                    <button id="account-pair-btn" hidden>配对本机浏览器</button>
                     <button id="check-update-btn">检查更新</button>
                     <button id="open-tools-store-btn">打开效率插件商店</button>
                     <button id="account-logout-btn" class="danger">退出登录</button>
@@ -1264,11 +1265,28 @@
     <nav class="engine-nav" aria-label="工具类型">
         <button type="button" data-engine="tools" class="engine-tab active" aria-pressed="true">效率工具</button>
         <button type="button" data-engine="python" class="engine-tab" aria-pressed="false">py程序</button>
+        <button type="button" data-engine="market" class="engine-tab" aria-pressed="false">插件市场</button>
         <span id="engine-status">双击打开工具</span>
         <button type="button" id="python-quick-logs" title="查看效率插件和 Python 程序运行日志">日志</button>
         <button type="button" id="python-quick-settings" hidden>Python 环境</button>
     </nav>
     <div id="plugins-container"></div>
+    <section id="market-view" aria-label="插件市场" hidden>
+        <div id="market-toolbar"><span id="market-status" role="status"></span><button type="button" id="market-refresh">刷新市场</button></div>
+        <div id="market-products"></div>
+    </section>
+    <dialog id="market-purchase-dialog" class="merge-dialog">
+        <div class="dialog-top"><h2 id="market-purchase-title">安装付费插件</h2><button type="button" id="market-close" aria-label="关闭">×</button></div>
+        <label for="market-download-url">输入下载链接</label>
+        <input id="market-download-url" type="url" placeholder="粘贴已获得的 COS 下载链接" autocomplete="off" spellcheck="false">
+        <div class="merge-actions"><button type="button" id="market-url-install">安装</button><button type="button" id="market-buy">购买</button></div>
+    </dialog>
+    <dialog id="market-license-dialog" class="merge-dialog">
+        <div class="dialog-top"><h2>激活插件</h2><button id="market-license-close" type="button" aria-label="关闭">×</button></div>
+        <label for="market-card-key">程序小店激活码</label>
+        <input id="market-card-key" type="password" autocomplete="off">
+        <div class="merge-actions"><button id="market-license-submit" type="button">激活</button><button id="market-license-buy" type="button">购买激活码</button></div>
+    </dialog>
 
     <div id="output-container">
         <div id="output-content"></div>
@@ -1556,11 +1574,11 @@
             const logoutBtn = document.getElementById('account-logout-btn');
             const refreshBtn = document.getElementById('account-refresh-btn');
 
-            avatarBtn.classList.toggle('member', Object.values(accountState.access || {}).some(access => access?.member));
+            avatarBtn.classList.toggle('member', accountState.authenticated && accountState.shopMember === true);
             accountName.textContent = accountState.authenticated ? getDisplayUserName(accountState.user) : accountState.verificationFailed ? '账号状态待确认' : '未登录';
             accountStatus.textContent = accountState.cleanupFailed ? '本地已退出，商店会话清理未完成，请重试退出' : accountState.verificationFailed ? '暂时无法确认账号状态，请检查网络后刷新' : accountState.authenticated
-                ? ['tools', 'python'].map((k, i) => `${['效率工具', 'Python'][i]}：${!accountState.access?.[k]?.available ? '查询失败' : accountState.access[k].member ? '会员' : '普通用户'}`).join(' · ')
-                : '登录后分别查看两类会员状态';
+                ? accountState.shopMember === true ? '全站会员' : accountState.shopMember === false ? '普通用户' : '全站会员状态待确认'
+                : accountState.reason === 'session_revoked' ? '此设备的登录已失效，请重新登录' : '登录后查看全站会员状态';
             loginBtn.style.display = accountState.authenticated ? 'none' : 'block';
             logoutBtn.style.display = accountState.authenticated || accountState.cleanupFailed ? 'block' : 'none';
             refreshBtn.style.display = 'block';
@@ -1587,7 +1605,7 @@
         }
 
         function updateUpdateUI() {
-            document.getElementById('update-source').textContent = 'GitHub Releases · 正式版';
+            document.getElementById('update-source').textContent = updateState.source === 'cos' ? 'COS · 会员更新' : 'GitHub Releases · 正式版';
             document.getElementById('update-message').textContent = updateState.message || '尚未检查';
             document.getElementById('update-progress-bar').style.width = `${Math.max(0, Math.min(100, updateState.progress || 0))}%`;
             setUpdateButtons();
@@ -1595,6 +1613,8 @@
 
         function handleUpdateStatus(payload) {
             if (!payload) return;
+            if (payload.source) updateState.source = payload.source;
+            else if (payload.info?.source) updateState.source = payload.info.source;
             if (payload.info) updateState.info = payload.info;
             if (payload.type === 'checking') {
                 updateState.available = false;
@@ -1606,12 +1626,14 @@
                 updateState.available = true;
                 updateState.downloaded = false;
                 updateState.progress = 0;
-                updateState.message = `发现新版本 ${payload.info?.version || ''}`.trim();
+                updateState.message = `发现新版本 ${payload.info?.version || ''}${payload.info?.notice ? ` · ${payload.info.notice}` : ''}`.trim();
             } else if (payload.type === 'not-available') {
                 updateState.available = false;
                 updateState.downloaded = false;
                 updateState.progress = 0;
-                updateState.message = payload.message || '当前已是最新正式版';
+                updateState.message = payload.message || `当前已是最新正式版${payload.info?.notice ? ` · ${payload.info.notice}` : ''}`;
+            } else if (payload.type === 'source-changed') {
+                updateState.message = payload.message || '已切换更新源';
             } else if (payload.type === 'download-progress') {
                 updateState.progress = Number(payload.progress?.percent || 0);
                 updateState.message = '正在下载并校验更新...';
@@ -1648,7 +1670,7 @@
             handleUpdateStatus({ type: 'checking' });
             try {
                 const result = await invokeUpdate('update:check');
-                handleUpdateStatus({ type: result.available ? 'available' : 'not-available', info: result.updateInfo, message: result.message });
+                handleUpdateStatus({ type: result.available ? 'available' : 'not-available', source: result.source, info: result.updateInfo, message: result.message });
             } catch (error) {
                 updateState.message = error.message || '检查更新失败';
                 showNotification('检查更新失败', updateState.message, 'error');
@@ -1662,7 +1684,7 @@
             updateUpdateUI();
             try {
                 const result = await invokeUpdate('update:download');
-                handleUpdateStatus({ type: 'downloaded', info: result.updateInfo, message: result.message });
+                handleUpdateStatus({ type: 'downloaded', source: result.source, info: result.updateInfo, message: result.message });
             } catch (error) {
                 updateState.message = error.message || '下载更新失败';
                 updateState.downloaded = false;
@@ -1696,7 +1718,7 @@
 
         // 应用搜索过滤
         function applySearch() {
-            const cards = document.querySelectorAll('.plugin-card');
+            const cards = document.querySelectorAll('#plugins-container .plugin-card');
             cards.forEach(card => {
                 const title = card.querySelector('h3').textContent.toLowerCase();
                 const text = `${title} ${card.dataset.description || ''}`;
@@ -2982,5 +3004,6 @@
         });
     </script>
     <script src="merged-ui.js"></script>
+    <script src="assets/plugin-market-ui.js"></script>
 </body>
 </html>

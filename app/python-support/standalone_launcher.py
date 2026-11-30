@@ -33,7 +33,7 @@ def resolve_launch(plugin, settings_file=None):
     environment['SANRENJZ_PLUGIN_DIRECTORY'] = str(plugin)
     metadata = json.loads((plugin / 'settings.json').read_text(encoding='utf-8-sig'))
     entry = (plugin / metadata['main_file']).resolve()
-    if not entry.is_relative_to(plugin) or entry.suffix.lower() != '.py' or not entry.is_file():
+    if not entry.is_relative_to(plugin) or entry.suffix.lower() not in ('.py', '.pyw') or not entry.is_file():
         raise ValueError('独立启动需要插件目录内存在的明文 .py 入口')
     # 先解析统一配置，再运行插件；随包运行时的优先级高于系统同名模块。
     sys.path.insert(0, str(plugin))

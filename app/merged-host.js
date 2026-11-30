@@ -235,7 +235,28 @@ function createMergedHost({ app, ipcMain, dialog, shell, getWindow, getManager, 
         try { return await handler(event, ...args); }
         catch (error) { return { success: false, error: error.message, code: error.code || '' }; }
     });
-    return { list, managementList, run, python, environment, migration, importArchive,
+    async function importMarketRoot(root, item, overwrite) {
+        const target = path.join(item.engine === 'tools' ? getManager().pluginDir : pythonDir, path.basename(root));
+        const installed = await list(true);
+        const existing = installed.find(plugin => plugin.id === item.entryId);
+        // 市场按登记的目录和入口定位，不能因展示名称相同而替换另一个本地插件。
+        if (fs.existsSync(target) && (!existing || !overwrite || fs.lstatSync(target).isSymbolicLink())) {
+            throw new Error('插件目录已被占用，请在插件管理中核对后重试');
+        }
+        if (item.engine === 'tools') {
+            const config = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
+            const sameName = installed.find(plugin => plugin.engine === 'tools' && plugin.name === config.pluginName);
+            if ((sameName && sameName.id !== item.entryId) || (existing && existing.name !== config.pluginName)) {
+                throw new Error('插件标识与本机已安装程序冲突');
+            }
+        }
+        if (existing && require('./plugin_store').comparePluginVersions(item.version, existing.version) !== 1) {
+            throw new Error('已安装版本已变化，请刷新后重试');
+        }
+        await importOne(root, item.engine, overwrite);
+        await changed();
+    }
+    return { list, managementList, run, python, environment, migration, importArchive, importMarketRoot,
         recordToolLog: event => runtimeLogs.append({ ...event, engine: 'tools' }),
         async searchEntries() { return (await python.list({ includeHidden: true })).map(p => { runtimeLogs.registerSource(p); return { ...p, logoUrl: p.iconPath ? pathToFileURL(p.iconPath).href : '', searchText: `${p.name}\n${p.description}\n${p.category || ''}\n${p.id}`.toLowerCase() }; }); },
         async startConfigured() {

@@ -7,9 +7,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { ReleaseUpdates, API_URL, installerName, newerThanStable, parseVersion } = require('../app/release-updates');
+const { ReleaseUpdates, API_URL, COS_BASE_URL, COS_MANIFEST_URL, installerName, newerThanStable, parseVersion } = require('../app/release-updates');
 const bytes = Buffer.from('MZ synthetic installer, never execute');
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+function cosManifest(version = '0.2.3', platform = 'win32', arch = 'x64') {
+    const name = installerName(version, platform, arch);
+    return { schemaVersion: 1, repository: 'yuhanbo758/sanrenjz', version, draft: false, prerelease: false,
+        releaseUrl: `https://github.com/yuhanbo758/sanrenjz/releases/tag/v${version}`,
+        assets: [{ name, platform, arch, size: bytes.length, sha256: sha(bytes), url: `${COS_BASE_URL}${name}` }] };
+}
+function memberFixture(t, github = '0.2.3', cos = '0.2.3', options = {}) {
+    const f = fixture(t, release(github), { getMemberAccess: async () => true, ...options });
+    const manifest = cosManifest(cos);
+    f.routes.set(COS_MANIFEST_URL, { body: Buffer.from(JSON.stringify(manifest)) });
+    f.routes.set(manifest.assets[0].url, { body: bytes });
+    return { ...f, manifest };
+}
 function release(version = '0.1.8', platform = 'win32', arch = 'x64') {
     const name = installerName(version, platform, arch);
     return { tag_name: `v${version}`, draft: false, prerelease: false, html_url: `https://github.com/yuhanbo758/sanrenjz/releases/tag/v${version}`, assets: [{ name, size: bytes.length, state: 'uploaded', digest: `sha256:${sha(bytes)}`, browser_download_url: `https://github.com/yuhanbo758/sanrenjz/releases/download/v${version}/${name}` }] };
@@ -35,7 +48,7 @@ function fixture(t, payload = release(), options = {}) {
         });
         requests.push({ config, req }); return req;
     };
-    const manager = new ReleaseUpdates({ currentVersion: '0.1.7', platform: 'win32', arch: 'x64', updatesDir: path.join(root, 'updates'), request, emit: event => events.push(event), ...options });
+    const manager = new ReleaseUpdates({ currentVersion: '0.1.7', platform: 'win32', arch: 'x64', updatesDir: path.join(root, 'updates'), request, memberRequest: request, emit: event => events.push(event), ...options });
     return { root, manager, routes, events, requests };
 }
 
@@ -47,6 +60,140 @@ test('严格版本比较，不降级，不将先行版本当正式版', () => {
     assert(!newerThanStable('9.0.0', '10.0.0'));
     for (const value of ['01.1.0', '1.1.0\n', '1.1.0+build', '1.1.0-preview.01', '../1.1.0']) assert.throws(() => parseVersion(value));
     assert.throws(() => parseVersion('0.1.8-preview.1', true));
+});
+
+test('会员先比较版本，同版本优先COS，不能被来源优先级降级', async t => {
+    for (const [github, cos, source, expected] of [
+        ['0.2.4', '0.2.3', 'github', '0.2.4'], ['0.2.3', '0.2.4', 'cos', '0.2.4'],
+        ['0.2.3', '0.2.3', 'cos', '0.2.3'], ['0.2.9', '0.3.0', 'cos', '0.3.0']
+    ]) {
+        const f = memberFixture(t, github, cos);
+        const result = await f.manager.check();
+        assert.equal(result.source, source); assert.equal(result.updateInfo.version, expected);
+        assert.equal(f.manager.candidate.source, source);
+        assert.equal(f.requests.filter(item => item.config.url.endsWith('.exe')).length, 0);
+        assert.equal(result.updateInfo.sha256, undefined); assert.equal(result.updateInfo.url, undefined);
+    }
+    const latest = memberFixture(t, '0.2.4', '0.2.3', { currentVersion: '0.2.4' });
+    assert.equal((await latest.manager.check()).available, false);
+    await assert.rejects(latest.manager.download(), /先检查/);
+});
+
+test('非会员及会员状态查询异常只访问GitHub，不查询COS或读取旧令牌', async t => {
+    for (const getMemberAccess of [async () => false, async () => { throw new Error('private account response'); }]) {
+        const f = memberFixture(t, '0.2.3', '0.2.4', { getMemberAccess, readMemberToken: () => { throw new Error('不得读取令牌'); } });
+        const result = await f.manager.check();
+        assert.equal(result.source, 'github'); assert.equal(result.updateInfo.version, '0.2.3');
+        await f.manager.download();
+        assert(f.requests.every(item => !item.config.url.startsWith(COS_BASE_URL) && item.config.credentials === 'omit' && !item.req.headers.Authorization));
+    }
+});
+
+test('单更新源失败不阻塞另一源，两源均不可用时保留失败状态', async t => {
+    const ghFailed = memberFixture(t);
+    ghFailed.routes.set(API_URL, { status: 503 });
+    const cosResult = await ghFailed.manager.check();
+    assert.equal(cosResult.source, 'cos'); assert.match(cosResult.notice, /GitHub/);
+    const cosFailed = memberFixture(t);
+    cosFailed.routes.set(COS_MANIFEST_URL, { status: 567 });
+    const ghResult = await cosFailed.manager.check();
+    assert.equal(ghResult.source, 'github'); assert.match(ghResult.notice, /COS/);
+    cosFailed.routes.set(API_URL, { status: 503 });
+    await assert.rejects(cosFailed.manager.check());
+    assert.equal(cosFailed.manager.candidate, null);
+});
+
+test('COS拒绝错误产品、预发布、重复平台、缺摘要及非固定下载路径', async t => {
+    const mutations = [
+        m => { m.repository += '-tools'; }, m => { m.version += '-preview.1'; },
+        m => { m.draft = true; }, m => { m.prerelease = true; }, m => { m.schemaVersion = 2; },
+        m => { m.assets.push({ ...m.assets[0] }); }, m => { m.assets[0].arch = 'arm64'; },
+        m => { m.assets[0].size = 0; }, m => { delete m.assets[0].sha256; },
+        m => { m.assets[0].url += '?token=private'; }, m => { m.assets[0].url = m.assets[0].url.replace('/sanrenjz/', '/tools/'); },
+        m => { m.releaseUrl = m.releaseUrl.replace('/sanrenjz/', '/sanrenjz-tools/'); }
+    ];
+    for (const mutate of mutations) {
+        const f = memberFixture(t); mutate(f.manifest);
+        f.routes.set(COS_MANIFEST_URL, { body: Buffer.from(JSON.stringify(f.manifest)) });
+        assert.equal((await f.manager.check()).source, 'github');
+        assert.equal(f.manager.fallbackCandidate, null);
+    }
+    const mismatch = memberFixture(t);
+    mismatch.manifest.assets[0].sha256 = 'a'.repeat(64);
+    mismatch.routes.set(COS_MANIFEST_URL, { body: Buffer.from(JSON.stringify(mismatch.manifest)) });
+    assert.equal((await mismatch.manager.check()).source, 'github');
+});
+
+test('COS使用会员请求且先Cookie，仅明确401才读取旧Bearer，GitHub始终无凭据', async t => {
+    let tokenReads = 0;
+    const f = memberFixture(t, '0.2.3', '0.2.3', { readMemberToken: () => { tokenReads++; return 'fixture-member-token'; } });
+    f.routes.set(COS_MANIFEST_URL, { status: 401 });
+    assert.equal((await f.manager.check()).source, 'github');
+    assert.equal(tokenReads, 1);
+    const cosRequests = f.requests.filter(item => item.config.url === COS_MANIFEST_URL);
+    assert.equal(cosRequests.length, 2);
+    assert.equal(cosRequests[0].req.headers.Authorization, undefined);
+    assert.equal(cosRequests[1].req.headers.Authorization, 'Bearer fixture-member-token');
+    assert(cosRequests.every(item => item.config.credentials === 'include' && item.config.useSessionCookies));
+    assert(f.requests.filter(item => item.config.url === API_URL).every(item => item.config.credentials === 'omit' && !item.req.headers.Authorization));
+    assert(!JSON.stringify(f.events).includes('fixture-member-token'));
+    for (const status of [403, 503, 567]) {
+        const blocked = memberFixture(t, '0.2.3', '0.2.3', { readMemberToken: () => { throw new Error('不得读取'); } });
+        blocked.routes.set(COS_MANIFEST_URL, { status });
+        assert.equal((await blocked.manager.check()).source, 'github');
+        assert.equal(blocked.requests.filter(item => item.config.url === COS_MANIFEST_URL).length, 1);
+    }
+});
+
+test('COS不向外站、GitHub、旧产品、HTTP或带查询参数的重定向转发凭据', async t => {
+    for (const redirect of ['https://github.com/update.exe', 'https://example.invalid/update.exe', `${COS_BASE_URL}../tools/latest.yml`, COS_MANIFEST_URL.replace('https:', 'http:'), `${COS_MANIFEST_URL}?token=untrusted`]) {
+        const f = memberFixture(t);
+        f.routes.set(COS_MANIFEST_URL, { redirect });
+        assert.equal((await f.manager.check()).source, 'github');
+        assert.equal(f.requests.length, 2);
+    }
+});
+
+test('COS下载完成仍校验摘要，失败仅回退到已验证同版本GitHub且更新来源事件', async t => {
+    const f = memberFixture(t);
+    assert.equal((await f.manager.check()).source, 'cos');
+    f.routes.set(f.manifest.assets[0].url, { body: Buffer.alloc(bytes.length, 1) });
+    const result = await f.manager.download();
+    assert.equal(result.source, 'github'); assert.match(result.message, /同版本/);
+    assert.deepEqual(fs.readFileSync(result.path), bytes);
+    assert(f.events.some(item => item.type === 'source-changed' && item.source === 'github'));
+    assert.equal(f.events.at(-1).source, 'github');
+    assert.equal((await f.manager.verifyDownloaded()).sha256, sha(bytes));
+    const newerCos = memberFixture(t, '0.2.3', '0.2.4');
+    await newerCos.manager.check();
+    newerCos.routes.set(newerCos.manifest.assets[0].url, { status: 503 });
+    await assert.rejects(newerCos.manager.download());
+    assert(!newerCos.requests.some(item => item.config.url.includes('github.com/') && item.config.url.endsWith('.exe')));
+    assert.equal(newerCos.manager.downloaded, null);
+});
+
+test('下载前会员已失效时只可回退同版本，不发COS包请求或静默下载旧版', async t => {
+    let member = true;
+    const f = memberFixture(t, '0.2.3', '0.2.3', { getMemberAccess: async () => member });
+    await f.manager.check(); member = false;
+    assert.equal((await f.manager.download()).source, 'github');
+    assert(!f.requests.some(item => item.config.url === f.manifest.assets[0].url));
+    member = true;
+    const latestCos = memberFixture(t, '0.2.3', '0.2.4', { getMemberAccess: async () => member });
+    await latestCos.manager.check(); member = false;
+    await assert.rejects(latestCos.manager.download(), /同版本/);
+    assert.equal(latestCos.requests.filter(item => item.config.url.endsWith('.exe')).length, 0);
+});
+
+test('取消COS下载不会误触发GitHub回退，也不留下半成品', async t => {
+    const f = memberFixture(t);
+    await f.manager.check(); f.routes.set(f.manifest.assets[0].url, { stall: true });
+    const downloading = f.manager.download();
+    await new Promise(resolve => setImmediate(resolve)); f.manager.cancel();
+    await assert.rejects(downloading, /取消/);
+    assert.equal(f.manager.downloaded, null);
+    assert(!f.requests.some(item => item.config.url.includes('github.com/') && item.config.url.endsWith('.exe')));
+    assert(!fs.readdirSync(f.manager.updatesDir).some(name => name.endsWith('.part')));
 });
 
 test('只读官方 Latest；同版本不下载、不创建更新目录', async t => {

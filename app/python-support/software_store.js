@@ -65,7 +65,7 @@ function importLocalSoftware(sourcePath, softwareDir, runningScriptPaths = [], c
     const name = path.basename(path.resolve(sourcePath));
     const target = path.join(store, name);
     const stats = fs.statSync(source);
-    if (name.startsWith('.') || (!stats.isDirectory() && (!stats.isFile() || !['.py', '.enc'].includes(path.extname(name).toLowerCase())))) {
+    if (name.startsWith('.') || (!stats.isDirectory() && (!stats.isFile() || !['.py', '.pyw', '.enc'].includes(path.extname(name).toLowerCase())))) {
         throw new Error('请选择 Python 文件或插件文件夹');
     }
 

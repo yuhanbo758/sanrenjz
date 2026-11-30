@@ -54,7 +54,7 @@ function findRoots(directory) {
         if (tools && python) throw new Error('同一插件根目录不能同时包含 plugin.json 和 settings.json');
         if (tools || python) { roots.push({ path: folder, engine: tools ? 'tools' : 'python' }); return; }
         const entries = fs.readdirSync(folder, { withFileTypes: true });
-        if (entries.some(e => e.isFile() && /\.(py|enc)$/i.test(e.name))) {
+        if (entries.some(e => e.isFile() && /\.(pyw?|enc)$/i.test(e.name))) {
             roots.push({ path: folder, engine: 'python' }); return;
         }
         for (const entry of entries) if (entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules') visit(path.join(folder, entry.name), depth + 1);

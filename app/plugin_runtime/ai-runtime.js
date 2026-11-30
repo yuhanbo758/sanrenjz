@@ -281,11 +281,11 @@ function responsesExtract(data) { return data.type === 'response.output_text.del
 async function performRequest({ provider, model, style, secret, request, onChunk, requestId }) {
   const base = normalizeBaseUrl(provider.baseUrl);
   const stream = request.stream !== false;
-  const temperature = request.temperature ?? 0.3;
+  // 未指定温度时沿用服务端默认值，避免向不支持自定义采样的模型注入参数；显式 0 仍须保留。
+  const sampling = request.temperature == null ? {} : { temperature: request.temperature };
 
   if (style === 'anthropic') {
-    const payload = { model: model.id, max_tokens: Number(request.maxTokens || 4096), ...toAnthropicPayload(request.messages), stream };
-    if (!stream) payload.temperature = temperature;
+    const payload = { model: model.id, max_tokens: Number(request.maxTokens || 4096), ...toAnthropicPayload(request.messages), ...sampling, stream };
     const response = await fetch(`${base}/messages`, {
       method: 'POST', signal: request.signal,
       headers: { 'Content-Type': 'application/json', 'x-api-key': secret, 'anthropic-version': '2023-06-01' },
@@ -304,8 +304,7 @@ async function performRequest({ provider, model, style, secret, request, onChunk
   }
 
   if (style === 'responses') {
-    const payload = { model: model.id, ...toResponsesPayload(request.messages), stream };
-    if (!stream) payload.temperature = temperature;
+    const payload = { model: model.id, ...toResponsesPayload(request.messages), ...sampling, stream };
     const response = await fetch(`${base}/responses`, {
       method: 'POST', signal: request.signal,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
@@ -326,7 +325,7 @@ async function performRequest({ provider, model, style, secret, request, onChunk
   const response = await fetch(`${base}/chat/completions`, {
     method: 'POST', signal: request.signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-    body: JSON.stringify({ model: model.id, messages: request.messages || [], temperature, stream })
+    body: JSON.stringify({ model: model.id, messages: request.messages || [], ...sampling, stream })
   });
   if (!response.ok) {
     const detail = await response.text();

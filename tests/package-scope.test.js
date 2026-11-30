@@ -50,9 +50,18 @@ try {
         fs.writeFileSync(path.join(root, location, 'screenshot.png'), binaryPhoto);
     }
     const stage = path.join(root, 'stage-public');
+    write(path.join(root, 'app', 'plugin-market-license.js'), 'module.exports={};');
+    const issuerPath = path.join('app', 'python-support', 'market-license-public.pub');
+    assert.throws(() => createStage({ root, stage }), /缺少插件市场发行公钥/);
+    const issuer = require('crypto').generateKeyPairSync('ed25519');
+    const issuerPem = issuer.publicKey.export({ type: 'spki', format: 'pem' });
+    write(path.join(root, issuerPath), issuerPem + issuer.privateKey.export({ type: 'pkcs8', format: 'pem' }));
+    assert.throws(() => createStage({ root, stage }), /单一的 Ed25519/);
+    write(path.join(root, issuerPath), issuerPem);
     const pluginRuntimeLocations = ['app/software/public-tool/.runtime', 'app/python-software/public-python/.runtime'];
     for (const location of pluginRuntimeLocations) write(path.join(root, location, 'session.dat'), 'must-stay-local');
     createStage({ root, stage });
+    assert.strictEqual(fs.readFileSync(path.join(stage, issuerPath), 'utf8'), issuerPem);
     for (const location of pluginRuntimeLocations) {
         assert(!fs.existsSync(path.join(stage, location)), '构建暂存必须排除插件本机运行资料');
         assert.strictEqual(fs.readFileSync(path.join(root, location, 'session.dat'), 'utf8'), 'must-stay-local');
