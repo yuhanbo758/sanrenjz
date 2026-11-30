@@ -153,6 +153,8 @@ jobs:
       - name: Windows 完整功能回归
         if: runner.os == 'Windows'
         run: |
+          node --test --test-concurrency=1 tests/desktop-plugin-market.test.cjs tests/plugin-market-offline.test.cjs tests/desktop-plugin-market-electron.test.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:merge
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:hotkeys

@@ -424,11 +424,13 @@ function searchWindowLifecycleFixture() {
     class FixtureWindow extends EventEmitter {
         constructor() { super(); this.destroyed = false; this.webContents = {}; }
         isDestroyed() { return this.destroyed; }
+        isVisible() { return !this.destroyed; }
         loadFile() {}
         close() { closed.push(this); }
     }
     const context = vm.createContext({
         searchWindow: null, BrowserWindow: FixtureWindow, getIconPath: () => 'fixture-icon',
+        process: { platform: 'darwin' }, searchPluginLaunchHandoffs: new WeakMap(),
         remoteMain: null, getResourcePath: () => 'fixture-search-window.html',
         fs: { existsSync: () => true }, isPinned: false, macTextInsertion: null,
         restoreFocusToLastActiveWindow: () => restored++, console: { log() {} }
