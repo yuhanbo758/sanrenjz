@@ -165,16 +165,16 @@ async function captureMenu(name) {
         // 只清理本次临时会话，阻断匿名初始请求的迟到结果；显示状态通过UI函数模拟，不伪造服务端认证。
         await evaluate("require('electron').ipcRenderer.invoke('account:logout').then(account=>{updateAccountUI(account);return true;})");
         await captureMenu('local-default-menu');
-        await evaluate("updateAccountUI({authenticated:true,user:{id:'avatar-fixture-a',username:'头像验收A'},access:{tools:{available:true,member:false},python:{available:true,member:false}}}); true;");
+        await evaluate("updateAccountUI({authenticated:true,user:{id:'avatar-fixture-a',username:'头像验收A'},shopMember:false,access:{tools:{available:true,member:false},python:{available:true,member:false}}}); true;");
         await loaded('模拟登录无头像'); await capture('logged-in-no-avatar');
         // 在同一渲染任务内检查模拟会员；匿名账号查询的迟到结果不应被误当作CSS回归。
-        const member = await evaluate("(()=>{updateAccountUI({authenticated:true,user:{id:'avatar-fixture-a',username:'头像验收A'},access:{tools:{available:true,member:true},python:{available:true,member:false}}});const button=document.getElementById('avatar-btn');return {member:button.classList.contains('member'),after:getComputedStyle(button,'::after').content,buttonChildren:button.children.length};})()");
+        const member = await evaluate("(()=>{updateAccountUI({authenticated:true,user:{id:'avatar-fixture-a',username:'头像验收A'},shopMember:true,access:{tools:{available:true,member:true},python:{available:true,member:false}}});const button=document.getElementById('avatar-btn');return {member:button.classList.contains('member'),after:getComputedStyle(button,'::after').content,buttonChildren:button.children.length};})()");
         report.membershipRenderSnapshot = member;
         check(member.member && ['none', 'normal', '""'].includes(member.after) && member.buttonChildren === 1, '会员状态不添加覆盖logo的角标');
         await loaded('会员账号');
         report.accountRenderTrace = await evaluate('window.__accountRenderTrace');
         await capture('member');
-        await evaluate("updateAccountUI({authenticated:true,user:{id:'avatar-fixture-b',username:'头像验收B'},access:{tools:{available:true,member:false},python:{available:true,member:true}}}); true;");
+        await evaluate("updateAccountUI({authenticated:true,user:{id:'avatar-fixture-b',username:'头像验收B'},shopMember:false,access:{tools:{available:true,member:false},python:{available:true,member:true}}}); true;");
         await loaded('切换账号');
         await evaluate("updateAccountUI({authenticated:false,user:null,access:{}}); true;");
         const loggedOut = await loaded('退出登录'); check(!loggedOut.member, '退出后清除会员边框且保留logo');
