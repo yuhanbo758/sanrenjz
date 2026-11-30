@@ -163,7 +163,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:console
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npx --no-install electron tests/release-updates-electron.cjs
+          node --test tests/release-updates-electron.test.cjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node --test tests/shop-account-electron.test.js tests/builtin-browser-electron.test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
