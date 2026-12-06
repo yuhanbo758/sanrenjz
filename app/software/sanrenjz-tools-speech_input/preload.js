@@ -254,6 +254,7 @@ function handleWsMessage(text, socket) {
         if (t && t !== clipboard.readText()) {
             clipboard.writeText(t);
             _lastClipText = t;
+            desktopLink?.baseline();
             if (_lanEventCb) _lanEventCb('clipboard_received', { text: t.slice(0, 100) });
         }
     } else if (msg.type === 'ping') {
@@ -499,6 +500,50 @@ function pushClipboardImage() {
 
 const PLUGIN_NAME = 'AI语音输入法';
 
+let desktopLink;
+let desktopStatusListener;
+const DESKTOP_PAIRING_STORAGE_KEY = 'lan-desktop-pairing';
+const DESKTOP_ENABLED = 'lan-desktop-enabled';
+
+function desktopController() {
+    if (!desktopLink) {
+        desktopLink = require('./desktop-clipboard').createDesktopClipboard({
+            clipboard: {
+                readText: () => clipboard.readText(),
+                writeText: text => {
+                    clipboard.writeText(text);
+                    _lastClipText = text;
+                }
+            },
+            onStatus: status => desktopStatusListener?.(status)
+        });
+    }
+    return desktopLink;
+}
+
+async function startDesktopLink(options, restoring = false) {
+    const link = desktopController();
+    const { role, host } = options;
+    const code = role === 'listen' && !restoring ? require('./desktop-clipboard').makePairingCode() : options.code;
+    if (role === 'connect' && (getLocalIps().includes(host) || String(host).startsWith('127.'))) {
+        throw new Error('请输入另一台电脑的地址');
+    }
+    await link.start({ role, host, code });
+    let remembered = restoring;
+    if (!restoring) {
+        // 配对身份只存入宿主加密区；加密不可用时允许仅在本次打开期间连接。
+        try {
+            const available = await ipcRenderer.invoke('plugin-secret-get', PLUGIN_NAME, DESKTOP_PAIRING_STORAGE_KEY);
+            if (available?.encryptionAvailable) {
+                const result = await ipcRenderer.invoke('plugin-secret-set', PLUGIN_NAME, DESKTOP_PAIRING_STORAGE_KEY, JSON.stringify({ role, host, code }));
+                remembered = result?.success && result?.encryptionAvailable &&
+                    ipcRenderer.sendSync('plugin-storage-set', PLUGIN_NAME, DESKTOP_ENABLED, true);
+            }
+        } catch { remembered = false; }
+    }
+    return { ...link.getStatus(), localIps: getLocalIps(), code: role === 'listen' ? code : '', remembered };
+}
+
 window.electronAPI = {
     openai: {
         getStatus: async () => {
@@ -615,6 +660,22 @@ window.electronAPI = {
             return Array.isArray(selected) && selected[0] ? selected[0] : '';
         },
         defaultDownloadDir
+    },
+    desktopClipboard: {
+        onStatus: callback => { desktopStatusListener = callback; },
+        start: options => startDesktopLink(options),
+        restore: async () => {
+            if (!ipcRenderer.sendSync('plugin-storage-get', PLUGIN_NAME, DESKTOP_ENABLED)) return null;
+            const saved = await ipcRenderer.invoke('plugin-secret-get', PLUGIN_NAME, DESKTOP_PAIRING_STORAGE_KEY);
+            if (!saved?.encryptionAvailable || !saved.value) throw new Error('无法读取已保存的配对，请重新配置');
+            return startDesktopLink(JSON.parse(saved.value), true);
+        },
+        stop: async () => {
+            desktopLink?.stop();
+            if (!ipcRenderer.sendSync('plugin-storage-set', PLUGIN_NAME, DESKTOP_ENABLED, false)) throw new Error('已断开，但未能保存停止状态');
+            await ipcRenderer.invoke('plugin-secret-remove', PLUGIN_NAME, DESKTOP_PAIRING_STORAGE_KEY);
+        },
+        close: () => desktopLink?.stop()
     },
     lan: {
         /** Start all LAN services (WS + UDP + HTTP). Returns current local IPs. */
@@ -787,7 +848,7 @@ window.electronAPI = {
             }
             throw lastErr || new Error('OpenAI 兼容语音识别调用失败');
         },
-        textGenerate: async ({ baseUrl, apiKey, model, systemPrompt, userText }) => {
+        textGenerate: async ({ baseUrl, apiKey, model, systemPrompt, userText, requireOutput = false }) => {
             const key = String(apiKey || '').trim();
             if (!key) throw new Error('OpenAI 兼容 API Key 未配置');
             const pickedModel = String(model || '').trim();
@@ -809,7 +870,7 @@ window.electronAPI = {
                 }),
                 timeoutMs: 120000
             });
-            return extractOpenAIChatText(data) || inputText;
+            return extractOpenAIChatText(data) || (requireOutput ? '' : inputText);
         }
     },
     qwen: {

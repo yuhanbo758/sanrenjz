@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <title>AI 语音输入法</title>
@@ -45,7 +45,6 @@
             justify-content: space-between;
             align-items: center;
         }
-        .header h2 { margin: 0; font-size: 18px; }
         .header { gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
         .header > div { display: flex; gap: 8px; flex-wrap: wrap; }
         .workspace-card { padding: 18px; border: 1px solid #dce6ef; border-radius: 12px; background: #fff; margin-bottom: 16px; }
@@ -53,7 +52,7 @@
         .workspace-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
         .workspace-actions button { min-width: 92px; }
         .workspace-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 12px 0 8px; font-size: 13px; color: #53677d; }
-        .workspace-status { color: #174a70; }
+        .workspace-status { color: #174a70; min-width: 0; overflow-wrap: anywhere; }
         .workspace-status[data-kind="error"] { color: #b42318; }
         .workspace-result { min-height: 110px; width: 100%; line-height: 1.6; }
         .workspace-hint { margin: 8px 0 0; color: #66788d; font-size: 12px; }
@@ -61,7 +60,7 @@
         .workspace-option input { margin: 0; }
         .workspace-card button:disabled { opacity: .45; cursor: not-allowed; }
         .workspace-card button:focus-visible, .settings-nav button:focus-visible, textarea:focus-visible { outline: 2px solid #0078d4; outline-offset: 2px; }
-        @media (max-width: 620px) { body { padding: 8px; } #settings { padding: 12px !important; } .settings-nav { margin: -12px -12px 16px; } .row { flex-wrap: wrap; } }
+        @media (max-width: 620px) { body { padding: 8px; } #settings { padding: 12px !important; } .row { flex-wrap: wrap; } }
         @keyframes pulse {
             0% { box-shadow: 0 0 0 0 rgba(255, 77, 77, 0.4); }
             70% { box-shadow: 0 0 0 10px rgba(255, 77, 77, 0); }
@@ -195,30 +194,27 @@
             color: #17324d;
         }
         .settings-nav {
-            position: sticky;
-            top: 0;
-            z-index: 5;
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 8px;
-            padding: 10px;
-            margin: -20px -20px 18px;
-            background: rgba(255,255,255,0.96);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            padding: 8px 16px;
             border-bottom: 1px solid #dce6ef;
-            backdrop-filter: blur(8px);
+            background: #f5f8fb;
         }
-        .settings-nav button { padding: 8px 10px; background: #edf5fb; color: #174a70; }
-        .feature-heading {
-            margin: 18px 0 12px;
-            padding: 10px 12px;
-            border-left: 4px solid var(--primary-color);
-            border-radius: 6px;
-            background: #f1f7fc;
-            color: #17324d;
-            font-size: 17px;
-            font-weight: 700;
+        .settings-nav button { padding: 8px 12px; background: transparent; color: #38546c; }
+        .settings-nav button[aria-current="page"] { background: #174a70; color: white; }
+        #settings { flex: 1; min-height: 0; padding: 16px 20px; overflow-y: auto; }
+        .settings-footer { padding: 8px 20px; text-align: right; border-top: 1px solid #dce6ef; }
+        .peer-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .peer-status { font-size: 13px; margin: 12px 0 0; color: #174a70; overflow-wrap: anywhere; }
+        .settings-section h2 { margin-top: 0; }
+        .peer-code { font-family: Consolas, monospace; }
+        #lan-log { white-space: pre-line; }
+        @media (max-width: 620px) {
+            .settings-nav { margin: 0; padding: 6px; }
+            .settings-nav button { padding: 7px; }
+            .hotkey-grid { grid-template-columns: 1fr; }
         }
-
         #indicator-container {
             display: none;
             width: 100vw;
@@ -265,8 +261,14 @@
                 <button id="close-btn" class="btn-secondary" style="padding: 5px 10px; margin-left:6px;">关闭并退出</button>
             </div>
         </div>
-        <div id="settings" style="flex: 1; padding: 20px; overflow-y: auto;">
-            <section class="workspace-card" aria-label="语音工作台">
+        <nav class="settings-nav" aria-label="插件页面">
+            <button type="button" data-page="workspace" aria-current="page">语音工作台</button>
+            <button type="button" data-page="section-asr">语音识别</button>
+            <button type="button" data-page="section-text">文本与场景</button>
+            <button type="button" data-page="section-lan">局域网、文件与随记</button>
+        </nav>
+        <div id="settings">
+            <section id="workspace" data-settings-page class="workspace-card" aria-label="语音工作台">
                 <div class="section-title">语音工作台</div>
                 <div class="workspace-actions">
                     <button id="record-toggle-btn" type="button">开始录音</button>
@@ -286,12 +288,7 @@
                 <textarea id="workspace-result" class="workspace-result" placeholder="本次识别结果会显示在这里，可检查后复制或插入。" aria-label="本次识别结果"></textarea>
                 <p class="workspace-hint">可拖入音频文件；结果可在此修改。右 Ctrl 快捷录音保持自动插入行为。</p>
             </section>
-            <div class="settings-nav">
-                <button type="button" data-scroll-target="section-asr">语音识别</button>
-                <button type="button" data-scroll-target="section-text">文本处理与场景</button>
-                <button type="button" data-scroll-target="section-lan">局域网与文件</button>
-            </div>
-            <div id="section-asr" class="feature-heading">1. 语音识别</div>
+            <section id="section-asr" data-settings-page aria-label="语音识别" hidden>
             <div class="form-group">
                 <label>AI 模型</label>
                 <select id="model-select">
@@ -508,7 +505,8 @@
                 </div>
             </div>
 
-            <div id="section-text" class="feature-heading">2. 文本处理与场景</div>
+            </section>
+            <section id="section-text" data-settings-page aria-label="文本处理与场景" hidden>
             <div class="form-group">
                 <label>提示词场景</label>
                 <div class="row">
@@ -516,7 +514,7 @@
                     <button class="btn" id="prompt-new-btn">新增</button>
                     <button class="btn btn-secondary" id="prompt-delete-btn">删除</button>
                 </div>
-                <div class="help-text">例如：切换到“翻译”场景时，会返回翻译后的内容。</div>
+                <div class="help-text">“AI 任务分配”将口述整理为可交给 Codex 等 AI 执行的任务列表。请选择文本模型并启用文本后处理；使用共享 AI 模型处理语音时，可直接选用该场景。</div>
             </div>
 
             <div id="text-postprocess-card" class="settings-section">
@@ -596,16 +594,32 @@
                 <input type="text" id="prompt-new-name" placeholder="例如：转写 / 翻译 / 会议纪要" />
             </div>
 
-            <div class="form-group">
-                <button id="save-settings-btn">保存设置</button>
+            </section>
+            <section id="section-lan" data-settings-page aria-label="局域网、文件与随记" hidden>
+            <div class="settings-section">
+                <h2 class="section-title">电脑间剪贴板</h2>
+                <p class="help-text">两台电脑打开插件并连入同一局域网。一台选择等待，另一台输入它的地址和配对码。连接后，任一端复制文字，即可在另一端直接粘贴。</p>
+                <div class="form-group">
+                    <label for="peer-role">本机连接方式</label>
+                    <select id="peer-role"><option value="listen">等待另一台电脑</option><option value="connect">连接另一台电脑</option></select>
+                </div>
+                <div id="peer-address-row" class="form-group" hidden>
+                    <label for="peer-host">对方电脑的 IPv4 地址</label>
+                    <input id="peer-host" type="text" placeholder="例如 192.168.1.20" spellcheck="false">
+                </div>
+                <div id="peer-code-row" class="form-group" hidden>
+                    <label id="peer-code-label" for="peer-code">配对码</label>
+                    <input id="peer-code" class="peer-code" type="text" spellcheck="false" autocomplete="off">
+                </div>
+                <div class="peer-actions">
+                    <button id="peer-toggle" type="button">开始等待</button>
+                    <span class="help-text" id="peer-local"></span>
+                </div>
+                <p id="peer-status" class="peer-status" role="status" aria-live="polite">未启用</p>
             </div>
-
-            <!-- ── LAN Sync Panel ─────────────────────────────────────── -->
-            <div id="section-lan" class="feature-heading">3. 局域网、文件与随记</div>
-            <div class="form-group">
-                <label style="font-size:15px; font-weight:600;">📡 局域网同步</label>
-                <div class="help-text">与 Android AI输入法应用局域网互联，实现剪贴板同步和文件传输。</div>
-            </div>
+            <div class="settings-section">
+                <h2 class="section-title">手机互联、文件与随记</h2>
+                <p class="help-text">使用 Android AI 输入法连接此服务，可同步文字、传送文件和保存随记。</p>
             <div class="form-group">
                 <div class="row" style="gap:10px; align-items:center;">
                     <button id="lan-toggle-btn" style="flex:0 0 auto;">启动局域网服务</button>
@@ -642,7 +656,10 @@
                 </div>
             </div>
             <div id="lan-log" style="font-size:12px; color:#666; max-height:100px; overflow-y:auto; padding:6px 8px; background:#fafafa; border:1px solid #eee; border-radius:4px; display:none;"></div>
+            </div>
+            </section>
         </div>
+        <div id="settings-footer" class="settings-footer" hidden><button id="save-settings-btn" type="button">保存设置</button></div>
     </div>
 
     <script src="renderer.js"></script>

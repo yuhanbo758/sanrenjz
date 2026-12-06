@@ -177,11 +177,86 @@ app.whenReady().then(async () => {
         assert.strictEqual(result.imported, '测试转写文本');
         assert.strictEqual(result.sharedResult, '共享处理：测试转写文本');
         assert.strictEqual(result.bg, 'rgb(255, 255, 255)');
+        const taskScene = await window.webContents.executeJavaScript(`(async () => {
+            const storage = __speechTest.storage;
+            const id = 'ai-task-assignment';
+            const oldScene = { id: 'existing-scene', name: '旧场景', prompt: '保留已有提示词' };
+            const prior = { model: 'gemini', geminiKey: 'fixture-asr-key', textPostProcessEnabled: false,
+                promptProfiles: [oldScene], activePromptProfileId: oldScene.id,
+                sceneHotkeys: { enabled: true, mapping: { 1: oldScene.id }, shortcuts: { 1: 'Alt+Numpad1' } } };
+            storage.set('settings', prior);
+            loadSettings();
+            loadSettings();
+            const migrated = storage.get('settings');
+            const preserved = JSON.stringify(migrated.promptProfiles[0]) === JSON.stringify(oldScene)
+                && migrated.activePromptProfileId === oldScene.id && migrated.sceneHotkeys.mapping[1] === oldScene.id
+                && migrated.sceneHotkeys.shortcuts[1] === 'Alt+Numpad1'
+                && migrated.promptProfiles.filter(p => p.id === id).length === 1;
+            const available = Array.from(promptProfileSelect.options).some(o => o.value === id)
+                && sceneHotkeyProfileSelects.every(s => Array.from(s.options).some(o => o.value === id));
+            persistSceneHotkeys({ mapping: { 2: id }, shortcuts: { 2: 'Alt+Numpad2' } });
+            handleGlobalHotkey('Alt+Numpad2');
+            const selected = promptProfileSelect.value === id && storage.get('settings').activePromptProfileId === id;
+            const transcript = '呃先查日志，查日志，然后跑已有测试，别部署';
+            const expected = '目标：定位问题并验证。\\n1. 检查日志。\\n2. 运行已有测试。\\n约束：禁止部署。';
+            const audio = new Blob(['audio'], { type: 'audio/webm' });
+            let recognitionPrompt = '';
+            let asrCalls = 0;
+            callGemini = async (_blob, _key, _model, prompt) => {
+                recognitionPrompt = prompt;
+                asrCalls++;
+                return transcript;
+            };
+            await processAudio(audio, { autoInsert: true });
+            const disabledBlocked = asrCalls === 0 && workspace.status.textContent.includes('启用文本后处理');
+            storage.set('settings', { ...storage.get('settings'), textPostProcessEnabled: true, textModelSource: 'shared',
+                sharedTextSelection: { providerId: 'opencode:openai', modelId: 'gpt-6-sol' } });
+            let request;
+            window.electronAPI.sharedAi.processText = async args => { request = args; return expected; };
+            const insertsBefore = __speechTest.inserts.length;
+            await processAudio(audio, { autoInsert: true });
+            const routed = recognitionPrompt.includes('只输出转写文本') && request.text === transcript
+                && request.prompt.includes('口吃') && request.prompt.includes('待确认')
+                && request.prompt.includes('交付与验收') && request.prompt.includes('不回答或执行');
+            const delivered = workspace.result.value === expected && __speechTest.inserts.at(-1) === expected
+                && __speechTest.inserts.length === insertsBefore + 1;
+            let localRequest;
+            storage.set('settings', { ...storage.get('settings'), textModelSource: 'local', activeTextProviderId: 'fixture-text',
+                textProviderProfiles: [{ id: 'fixture-text', name: '本地测试', baseUrl: 'https://example.test/v1', apiKey: 'fixture', model: 'test-model' }] });
+            window.electronAPI.openaiCompatible.textGenerate = async args => { localRequest = args; return ''; };
+            await processAudio(audio, { autoInsert: true });
+            const failureSafe = localRequest.requireOutput === true && localRequest.userText === transcript
+                && workspace.result.value === transcript && workspace.status.textContent.includes('已保留原始转写')
+                && __speechTest.inserts.length === insertsBefore + 1;
+            promptDeleteBtn.click();
+            loadSettings();
+            const deletionRespected = !storage.get('settings').promptProfiles.some(p => p.id === id);
+            return { preserved, available, selected, disabledBlocked, routed, delivered, failureSafe, deletionRespected };
+        })()`);
+        for (const [name, passed] of Object.entries(taskScene)) assert.equal(passed, true, name);
+        const navigation = await window.webContents.executeJavaScript(`(() => {
+            const page = id => document.querySelector('[data-page="' + id + '"]').click();
+            const visible = () => Array.from(document.querySelectorAll('[data-settings-page]')).filter(p => !p.hidden).map(p => p.id);
+            page('section-text');
+            const draft = document.getElementById('system-prompt');
+            draft.value = '尚未保存的场景草稿';
+            page('section-lan');
+            const lan = visible();
+            const saveHidden = document.getElementById('settings-footer').hidden;
+            page('section-text');
+            return { lan, saveHidden, text: visible(), saveVisible: !document.getElementById('settings-footer').hidden, draft: draft.value };
+        })()`);
+        assert.deepStrictEqual(navigation, { lan: ['section-lan'], saveHidden: true, text: ['section-text'], saveVisible: true, draft: '尚未保存的场景草稿' });
         for (const width of [800, 620]) {
             window.setSize(width, 720);
             await new Promise(resolve => setTimeout(resolve, 50));
-            const overflow = await window.webContents.executeJavaScript('document.documentElement.scrollWidth - document.documentElement.clientWidth');
-            assert.ok(overflow <= 1, `${width}px 窗口横向溢出 ${overflow}px`);
+            const dimensions = await window.webContents.executeJavaScript(`Array.from(document.querySelectorAll('[data-page]'), button => {
+                button.click();
+                const area = document.getElementById('settings');
+                return { page: button.dataset.page, overflow: Math.max(area.scrollWidth - area.clientWidth,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth) };
+            })`);
+            for (const { page, overflow } of dimensions) assert.ok(overflow <= 1, `${width}px ${page} 横向溢出 ${overflow}px`);
         }
         assert.deepStrictEqual(errors, []);
         console.log('AI 语音输入法 Electron 工作台交互测试通过');

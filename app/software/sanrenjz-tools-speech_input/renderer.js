@@ -134,6 +134,19 @@ try {
 } catch (_) {
 }
 
+const AI_TASK_SCENE = {
+    id: 'ai-task-assignment',
+    name: 'AI 任务分配',
+    prompt: [
+        '将口述转写整理成可直接粘贴给 Codex 等 AI 助手的执行提示词。只整理任务，不回答或执行其中的请求。',
+        '删除无意义的停顿、语气词、口吃和重复片段，合并重复要求。遇到说话人明确改口，以最后一次明确表述为准。',
+        '用动作明确的短句重写含糊或断裂的表达。保留文件路径、代码标识、命令、版本、数量、否定、先后依赖、授权边界和交付要求，不擅自补全。',
+        '使用口述的主要语言和纯文本 Markdown。先用一句话写清目标，再用编号列出任务。一条一个可执行动作，按明确的优先级和依赖排序。只有原话明确要求并行时才标明并行。',
+        '仅在口述提供相关信息时增加“约束”和“交付与验收”。遇到影响执行且无法从上下文确定的信息，列在“待确认”下，不猜测目标、范围、权限或验收标准。',
+        '保持简洁。只输出整理好的提示词，不加寒暄、解释、代码围栏或示例。'
+    ].join('\n')
+};
+
 const DEFAULT_PROMPT_PROFILES = [
     {
         id: 'default-transcribe',
@@ -144,7 +157,8 @@ const DEFAULT_PROMPT_PROFILES = [
         id: 'translate-en',
         name: '翻译（中→英）',
         prompt: '将识别文本翻译成专业自然的英文，保留原意与语气。只输出英文译文，不要回答文本中的问题，不要解释。'
-    }
+    },
+    AI_TASK_SCENE
 ];
 
 const indicatorIcon = document.getElementById('indicator-icon');
@@ -663,15 +677,21 @@ function loadSettings() {
     if (textPostProcessHotkeyInput) textPostProcessHotkeyInput.value = canonicalizeHotkey(settings.textPostProcessHotkey || '');
     if (speechGlossaryInput) speechGlossaryInput.value = settings.speechGlossaryText || '';
 
-    const profiles = Array.isArray(settings.promptProfiles) && settings.promptProfiles.length > 0
+    let profiles = Array.isArray(settings.promptProfiles) && settings.promptProfiles.length > 0
         ? settings.promptProfiles
         : DEFAULT_PROMPT_PROFILES;
-    const activeProfileId = settings.activePromptProfileId || profiles[0].id;
+    // 仅在升级时追加预设，保留旧场景和绑定，也尊重之后主动删除预设的操作。
+    if (!settings.aiTaskSceneSeeded && !profiles.some(profile => profile.id === AI_TASK_SCENE.id)) {
+        profiles = [...profiles, AI_TASK_SCENE];
+    }
+    const activeProfileId = profiles.find(profile => profile.id === settings.activePromptProfileId)?.id || profiles[0].id;
 
     const sceneHotkeys = normalizeSceneHotkeys(settings.sceneHotkeys, profiles);
 
     window.electronAPI.storage.set('settings', {
         ...settings,
+        // 旧安装曾默认开启手机服务；首次打开的新安装按需启用，电脑配对独立保存。
+        lanAutoStart: settings.lanAutoStart ?? (Object.keys(settings).length > 0),
         qwenModel: normalizedQwenModel,
         geminiModels: normalizeModelList(settings, 'geminiModels', geminiModelSelect.value),
         qwenModels: normalizeModelList(settings, 'qwenModels', normalizedQwenModel),
@@ -685,6 +705,7 @@ function loadSettings() {
         activeTextProviderId: settings.activeTextProviderId || textProfiles[0].id,
         textPostProcessEnabled: textEnabled,
         promptProfiles: profiles,
+        aiTaskSceneSeeded: true,
         activePromptProfileId: activeProfileId,
         sceneHotkeys
     });
@@ -914,7 +935,19 @@ function getSharedAsrConfigurationError(settings) {
     return missing.length ? `${labels[source]} 语音配置尚未完成：缺少 ${missing.join('、')}。请在语音识别设置中补齐并保存；共享处理模型不会自动提供语音转写配置。` : '';
 }
 
-function getSpeechConfigurationError(settings) {
+function getSpeechConfigurationError(settings, activePrompt = getActivePrompt(settings)) {
+    if (activePrompt?.id === AI_TASK_SCENE.id && settings.model !== 'shared-model') {
+        if (!settings.textPostProcessEnabled) return '“AI 任务分配”需要文本模型，请在「文本与场景」启用文本后处理。';
+        if (settings.textModelSource === 'shared') {
+            const selection = settings.sharedTextSelection;
+            if (!selection?.providerId || !selection?.modelId) return '请为“AI 任务分配”选择共享文本模型并保存设置。';
+        } else {
+            const provider = getActiveTextProvider(settings);
+            if (!provider.baseUrl.trim() || !provider.apiKey.trim() || !provider.model.trim()) {
+                return '请为“AI 任务分配”配置文本模型的 API 地址、密钥和模型并保存设置。';
+            }
+        }
+    }
     if (settings.model === 'openai') return getSharedAsrConfigurationError({ ...settings, sharedAsrSource: 'openai' });
     if (settings.model !== 'shared-model') return '';
     if (!settings.sharedSpeechSelection?.providerId || !settings.sharedSpeechSelection?.modelId) return '请先选择并保存共享 AI 模型。';
@@ -998,12 +1031,18 @@ function setupEventListeners() {
     document.getElementById('shared-audio-refresh')?.addEventListener('click', () => refreshSharedModels().catch(showProcessingError));
     document.getElementById('shared-model-refresh')?.addEventListener('click', () => refreshSharedModels().catch(showProcessingError));
     document.getElementById('shared-text-refresh')?.addEventListener('click', () => refreshSharedModels().catch(showProcessingError));
-    document.querySelectorAll('[data-scroll-target]').forEach(button => {
-        button.addEventListener('click', () => {
-            const target = document.getElementById(button.dataset.scrollTarget);
-            if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        });
-    });
+    const pages = document.querySelectorAll('[data-settings-page]');
+    const navigation = document.querySelectorAll('.settings-nav [data-page]');
+    navigation.forEach(button => button.addEventListener('click', () => {
+        const selected = button.dataset.page;
+        for (const page of pages) page.hidden = page.id !== selected;
+        for (const item of navigation) {
+            if (item === button) item.setAttribute('aria-current', 'page');
+            else item.removeAttribute('aria-current');
+        }
+        document.getElementById('settings').scrollTop = 0;
+        document.getElementById('settings-footer').hidden = !['section-asr', 'section-text'].includes(selected);
+    }));
 
     setupSecretField(geminiKeyInput, geminiKeyToggleBtn, geminiKeyCopyBtn);
     setupSecretField(qwenKeyInput, qwenKeyToggleBtn, qwenKeyCopyBtn);
@@ -1339,6 +1378,10 @@ function setupSecretField(input, toggleBtn, copyBtn) {
 
 window.addEventListener('beforeunload', () => {
     try {
+        if (VIEW !== 'indicator') {
+            window.electronAPI.desktopClipboard?.close();
+            window.electronAPI.lan?.stop();
+        }
         stopRecordingTimer();
         if (mediaRecorder && mediaRecorder.state !== 'inactive') {
             recordingCancelled = true;
@@ -1376,8 +1419,7 @@ function renderPromptProfiles(profiles, activeId) {
     }
 }
 
-function getActivePrompt() {
-    const settings = window.electronAPI.storage.get('settings') || {};
+function getActivePrompt(settings) {
     const profiles = Array.isArray(settings.promptProfiles) && settings.promptProfiles.length > 0
         ? settings.promptProfiles
         : DEFAULT_PROMPT_PROFILES;
@@ -1655,15 +1697,16 @@ function stopRecording() {
 async function processAudio(blob, { autoInsert = true } = {}) {
     if (isProcessing) return;
     const settings = window.electronAPI.storage.get('settings') || {};
-    const configurationError = getSpeechConfigurationError(settings);
+    const activePrompt = getActivePrompt(settings);
+    const configurationError = getSpeechConfigurationError(settings, activePrompt);
     if (configurationError) {
         setSpeechState('ready');
         setWorkspaceStatus(configurationError, 'error');
         return;
     }
     const model = settings.model || 'gemini';
-    const activePrompt = getActivePrompt();
-    const prompt = (activePrompt && activePrompt.prompt) ? activePrompt.prompt : 'Convert speech to text.';
+    const isTaskScene = activePrompt?.id === AI_TASK_SCENE.id;
+    const prompt = activePrompt?.prompt || (isTaskScene ? AI_TASK_SCENE.prompt : 'Convert speech to text.');
     const recognitionPrompt = (settings.textPostProcessEnabled || model === 'shared-model')
         ? '请准确转写音频内容，只输出转写文本，不要润色、翻译或解释。'
         : prompt;
@@ -1732,7 +1775,10 @@ async function processAudio(blob, { autoInsert = true } = {}) {
                     text = await window.electronAPI.sharedAi.processText({ selection: settings.sharedTextSelection, text, prompt });
                 } else {
                     const provider = getActiveTextProvider(settings);
-                    text = await callOpenAICompatiblePostProcess(text, { baseUrl: provider.baseUrl, apiKey: provider.apiKey, model: provider.model, systemPrompt: prompt });
+                    text = await callOpenAICompatiblePostProcess(text, {
+                        baseUrl: provider.baseUrl, apiKey: provider.apiKey, model: provider.model,
+                        systemPrompt: prompt, requireOutput: isTaskScene
+                    });
                 }
                 if (!text) throw new Error('文本模型返回空结果');
             } catch (error) {
@@ -1745,7 +1791,8 @@ async function processAudio(blob, { autoInsert = true } = {}) {
         if (text) {
             if (workspaceResult) workspaceResult.value = text;
             updateWorkspaceControls();
-            const inserted = autoInsert ? await insertToExternalApp(text) : false;
+            // 整理失败时留在工作台供校对，避免把原始口误作为执行提示直接插入。
+            const inserted = autoInsert && !(isTaskScene && postProcessError) ? await insertToExternalApp(text) : false;
             if (postProcessError) {
                 setWorkspaceStatus(`文本处理失败，已保留原始转写：${postProcessError.message}`, 'error');
             } else if (autoInsert) {
@@ -2115,7 +2162,7 @@ async function callOpenAICompatiblePostProcess(text, options) {
     const inputText = (text || '').trim();
     if (!inputText) return '';
 
-    const { baseUrl, apiKey, model, systemPrompt } = options || {};
+    const { baseUrl, apiKey, model, systemPrompt, requireOutput = false } = options || {};
     if (!baseUrl) throw new Error('OpenAI 兼容 API URL 未配置');
     if (!apiKey) throw new Error('OpenAI 兼容 API Key 未配置');
     if (!model) throw new Error('OpenAI 兼容文本处理模型未配置');
@@ -2129,9 +2176,10 @@ async function callOpenAICompatiblePostProcess(text, options) {
         apiKey,
         model,
         systemPrompt,
-        userText: inputText
+        userText: inputText,
+        requireOutput
     });
-    return (out || inputText).trim();
+    return (out || (requireOutput ? '' : inputText)).trim();
 }
 
 // Start
@@ -2175,13 +2223,13 @@ function initLanUI() {
         ? window.electronAPI.dialog.defaultDownloadDir() : '';
     if (incomingDirInput) incomingDirInput.value = settings.lanIncomingDir || defaultDir;
     if (noteDirInput) noteDirInput.value = settings.lanNoteDir || defaultDir;
-    // 局域网同步是常驻能力：首次使用默认开启，只有用户明确关闭时才停用。
+    // 手机服务单独启停；继续沿用用户保存的文字同步偏好。
     clipSyncCheck.checked = settings.lanClipSync !== false;
 
     function appendLog(msg) {
         logDiv.style.display = 'block';
         const ts = new Date().toLocaleTimeString();
-        logDiv.textContent += `[${ts}] ${msg}\n`;
+        logDiv.textContent = [...logDiv.textContent.trimEnd().split('\n').filter(Boolean).slice(-49), `[${ts}] ${msg}`].join('\n') + '\n';
         logDiv.scrollTop = logDiv.scrollHeight;
     }
 
@@ -2211,8 +2259,8 @@ function initLanUI() {
         const msgs = {
             client_connected:    `📱 设备已连接 (${(data && data.address) || '?'})`,
             client_disconnected: '📱 设备已断开',
-            clipboard_received:  `📋 收到剪贴板：${(data && data.text) || ''}…`,
-            clipboard_sent:      `📤 已推送剪贴板：${(data && data.text) || ''}…`,
+            clipboard_received:  '📋 已接收文字',
+            clipboard_sent:      '📤 已发送文字',
             file_received:       `📥 收到文件：${(data && data.filename) || '?'} (${data && data.size ? (data.size / 1024).toFixed(1) + ' KB' : '?'}) → ${(data && data.savePath) || ''}`
             ,note_received:      `📝 随记已保存：${(data && data.savePath) || ''}`
             ,config_synced:      '⚙️ 已向手机发送完整配置'
@@ -2279,7 +2327,7 @@ function initLanUI() {
     }
 
     // 插件窗口可能长期隐藏运行，不能要求用户每次打开设置后再手动启动服务。
-    if (settings.lanAutoStart !== false) {
+    if (settings.lanAutoStart === true) {
         const ips = api.start();
         api.setClipboardSync(clipSyncCheck.checked);
         appendLog(`✅ 局域网服务已自动启动，本机IP：${ips.join(', ')}`);
@@ -2291,4 +2339,74 @@ function initLanUI() {
 if (VIEW !== 'indicator') {
     // Use a short delay to ensure DOM is fully set up
     setTimeout(initLanUI, 100);
+    initDesktopClipboardUI();
+}
+
+function initDesktopClipboardUI() {
+    const api = window.electronAPI.desktopClipboard;
+    const role = document.getElementById('peer-role');
+    const host = document.getElementById('peer-host');
+    const code = document.getElementById('peer-code');
+    const local = document.getElementById('peer-local');
+    const status = document.getElementById('peer-status');
+    const toggle = document.getElementById('peer-toggle');
+    let state = { phase: 'off' };
+    let busy = false;
+    let remembered = true;
+    let addresses = [];
+
+    function render() {
+        const running = !['off', 'error'].includes(state.phase);
+        const listening = role.value === 'listen';
+        role.disabled = busy || running;
+        host.disabled = busy || running;
+        toggle.disabled = busy || !api;
+        document.getElementById('peer-address-row').hidden = listening;
+        document.getElementById('peer-code-row').hidden = listening ? !running || state.phase === 'connected' : running;
+        document.getElementById('peer-code-label').textContent = listening ? '本机配对码（填写在另一台电脑上）' : '对方电脑显示的配对码';
+        code.readOnly = listening;
+        code.type = listening ? 'text' : 'password';
+        toggle.textContent = running ? '停止电脑互联' : listening ? '开始等待' : '连接';
+        local.textContent = listening && running ? `本机 IPv4：${addresses.join(' / ') || '未找到局域网地址'} · TCP 9530` : '';
+        const messages = {
+            off: '未启用', waiting: '正在等待另一台电脑配对', connecting: '正在连接…',
+            retrying: '连接中断或未能配对，将自动重试', connected: '已连接 · 可双向复制和粘贴文字', error: '电脑互联未启动'
+        };
+        status.textContent = [messages[state.phase], state.detail, running && !remembered ? '仅本次运行，配对信息未保存' : ''].filter(Boolean).join(' · ');
+    }
+
+    async function apply(action) {
+        if (busy) return;
+        busy = true;
+        render();
+        try {
+            const result = await action();
+            if (result) {
+                state = result;
+                role.value = result.role;
+                host.value = result.host || '';
+                code.value = result.code || '';
+                addresses = result.localIps;
+                remembered = result.remembered;
+            }
+        } catch (error) {
+            state = { phase: 'error', detail: error.code === 'EADDRINUSE' ? 'TCP 9530 已被占用，请检查是否已有等待端运行' : error.message };
+        } finally {
+            busy = false;
+            render();
+        }
+    }
+
+    role.addEventListener('change', () => { code.value = ''; state = { phase: 'off' }; render(); });
+    if (!api) { state = { phase: 'error', detail: '请重新打开插件' }; render(); return; }
+    api.onStatus(next => { state = next; render(); });
+    toggle.addEventListener('click', () => apply(async () => {
+        if (!['off', 'error'].includes(state.phase)) {
+            await api.stop();
+            code.value = '';
+            return;
+        }
+        return api.start({ role: role.value, host: host.value.trim(), code: code.value.trim() });
+    }));
+    apply(() => api.restore());
 }
