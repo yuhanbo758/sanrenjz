@@ -1,6 +1,7 @@
 'use strict';
 // 独立于宿主生命周期：退出旧进程后才切换应用目录，只使用 Node 内置模块。
-const fs = require('fs');
+// 校验磁盘上的应用包时，不能让 Electron 打开并缓存镜像里的 app.asar，否则镜像无法卸载。
+const fs = process.versions.electron ? require('original-fs') : require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');

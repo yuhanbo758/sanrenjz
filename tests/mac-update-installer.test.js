@@ -216,6 +216,42 @@ test('原生应用验证核对身份、版本、架构及签名，拒绝越界�
     await assert.rejects(checkBundle(f.installed, { version: '0.1.11', arch: 'x64' }, run), /越界/);
 });
 
+test('Electron 校验应用包时按普通文件检查 ASAR，不打开或缓存归档', async t => {
+    const f = fixture(t);
+    const resource = path.join(f.installed, 'Contents', 'Resources');
+    fs.mkdirSync(resource);
+    fs.writeFileSync(path.join(resource, 'app.asar'), 'opaque signed bundle resource');
+    const script = `
+        const assert = require('node:assert/strict');
+        const path = require('node:path');
+        const { checkBundle, BUNDLE_ID } = require(process.argv[1]);
+        const appPath = process.argv[2];
+        const asarPath = path.join(appPath, 'Contents', 'Resources', 'app.asar');
+        // Electron 的 fs 会尝试解析归档，系统签名校验则把它作为普通文件处理。
+        assert.throws(() => require('node:fs').realpathSync(asarPath), /Invalid package/);
+        const run = async (file, args) => {
+            if (file.endsWith('plutil')) return { stdout: JSON.stringify({
+                CFBundleIdentifier: BUNDLE_ID, CFBundleShortVersionString: '0.1.11', CFBundleExecutable: 'fixture'
+            }) };
+            if (file.endsWith('lipo')) return { stdout: 'x86_64' };
+            assert.equal(file, '/usr/bin/codesign');
+            if (args[0] === '--display') return { stdout: '', stderr: 'Identifier=' + BUNDLE_ID + '\\n' };
+            assert.equal(args[0], '--verify');
+            return { stdout: '', stderr: '' };
+        };
+        checkBundle(appPath, { version: '0.1.11', arch: 'x64' }, run).catch(error => {
+            console.error(error);
+            process.exitCode = 1;
+        });
+    `;
+    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+    delete env.NODE_OPTIONS;
+    const workerPath = path.resolve(__dirname, '../app/mac-update-worker.js');
+    await runCommand(require('electron'), ['-e', script, workerPath, f.installed], {
+        env, timeout: 15000, windowsHide: true
+    });
+});
+
 test('宿主真实安装IPC：Mac助手准备成功后才退出，失败时保持宿主运行', async () => {
     const text = fs.readFileSync(path.resolve(__dirname, '../main.js'), 'utf8');
     const start = text.indexOf("ipcMain.handle('update:install',"); const end = text.indexOf('// 隐藏搜索窗口', start);
