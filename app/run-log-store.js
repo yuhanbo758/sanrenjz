@@ -27,7 +27,8 @@ function redactLogMessage(value) {
     return String(value ?? '').slice(0, MAX_MESSAGE_CHARS * 4)
         .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
         .replace(/(["']?(?:authorization|cookie)["']?\s*[:=]\s*)[^\r\n]*/gi, '$1[已隐藏]')
-        .replace(/(["']?(?:(?:access|refresh|id)[_-]?token|token|password|(?:client[_-]?)?secret|api[_-]?key)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\r\n,;}]+)/gi, '$1[已隐藏]');
+        // 引号未闭合时可能已触及输入上限，不能把值里的逗号或分号当作字段边界。
+        .replace(/(["']?(?:(?:access|refresh|id)[_-]?token|token|password|(?:client[_-]?)?secret|api[_-]?key)["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|["'][\s\S]*|[^\r\n,;}]+)/gi, '$1[已隐藏]');
 }
 
 function validateLogFilter(filter = {}) {

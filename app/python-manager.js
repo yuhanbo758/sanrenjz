@@ -4,6 +4,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { decodeUtf8Stream } = require('./console-encoding');
+const { redactLogMessage } = require('./run-log-store');
 const { removePluginPath, assertPluginAvailable } = require('./plugin-uninstall');
 const { importLocalSoftware } = require('./python-support/software_store');
 const { preparePluginConfig, safePluginId } = require('./python-support/plugin_config');
@@ -323,7 +324,8 @@ class PythonManager {
 
     _log(id, stream, message) {
         // 解释器环境和用户配置绝不写入日志；限制内存，避免长驻程序输出拖垮界面。
-        const text = String(message).replace(/(["']?(?:authorization|token|password|secret|api[_-]?key|cookie)["']?\s*[:=]\s*)["']?[^\s,;}"']+["']?/gi, '$1[已隐藏]');
+        // 在缓存和实时通知分流前统一脱敏，避免局部替换破坏引号后漏出剩余内容。
+        const text = redactLogMessage(message);
         const output = text.length > 16000 ? text.slice(0, 15970).replace(/[\uD800-\uDBFF]$/, '') + ' [输出过长，已截断]' : text;
         const entry = { id, stream, message: output, timestamp: new Date().toISOString() };
         this.logs.push(entry);

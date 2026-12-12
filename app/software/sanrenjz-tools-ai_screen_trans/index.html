@@ -320,8 +320,27 @@
             }
         }
         .screenshot-preview { display:none; width:100%; height:100%; min-height:260px; object-fit:contain; background:#111827; border-radius:8px; }
-        body.ocr-mode .screenshot-preview { height:42%; min-height:140px; }
-        body.ocr-mode #sourceText { min-height:120px; }
+
+        /* 截图模式让整页随内容增高，两个文本框各保留 10 行及其内边距、边框。 */
+        body.ocr-mode:not(.prompt-mode) {
+            display: grid;
+            min-height: 100vh;
+        }
+
+        body.ocr-mode .app {
+            height: auto;
+        }
+
+        body.ocr-mode .content textarea {
+            min-height: calc(10lh + 18px);
+        }
+
+        body.ocr-mode .screenshot-preview {
+            flex: 0 0 auto;
+            height: clamp(140px, 30vh, 260px);
+            min-height: 0;
+        }
+
         .provider-actions { display:flex; gap:8px; margin-top:8px; }
         .settings-modal { width:min(760px, calc(100vw - 30px)); }
         .settings-body { max-height: 460px; overflow-y: auto; padding-right: 4px; }

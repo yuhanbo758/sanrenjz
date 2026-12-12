@@ -586,8 +586,15 @@
             // 加载设置
             // 加载片段列表
             loadSnippets();
+            const searchInput = document.getElementById('searchInput');
+            if (window.services.macSnippetKeyboardInsert) {
+                searchInput.placeholder = '搜索标题或正文，回车使用首条结果';
+            }
             document.addEventListener('keydown', event => {
                 if (event.key === 'Escape') document.querySelectorAll('.modal').forEach(modal => modal.style.display = 'none');
+                if (window.services.macSnippetKeyboardInsert && event.target === searchInput && searchInput.value.trim() && firstVisibleSnippet) {
+                    handleMacSnippetEnter(event, firstVisibleSnippet);
+                }
                 if (event.key === 'ArrowDown' && document.activeElement.id === 'searchInput') {
                     const first = document.querySelector('.snippet-item');
                     if (first) { event.preventDefault(); first.focus(); }
@@ -618,6 +625,24 @@
         }
 
         let listFilter = 'all';
+        let firstVisibleSnippet = null;
+        let snippetActivationPending = false;
+
+        async function handleMacSnippetEnter(event, snippet) {
+            if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229 ||
+                document.querySelector('.modal[style*="flex"]')) return;
+            event.preventDefault();
+            if (event.repeat || snippetActivationPending) return;
+            snippetActivationPending = true;
+            try {
+                await window.services.activateMacSnippet(snippet.path);
+            } catch (error) {
+                showToast(error.message || '片段操作失败，请刷新后重试');
+            } finally {
+                snippetActivationPending = false;
+            }
+        }
+
         function setListFilter(value) {
             listFilter = value;
             for (const [id, name] of [['allFilter', 'all'], ['favoriteFilter', 'favorite'], ['recentFilter', 'recent']]) {
@@ -639,7 +664,8 @@
         function updateSnippetsList(snippets) {
             const listContainer = document.getElementById('snippetsList');
             const noSnippetsMessage = document.getElementById('noSnippetsMessage');
-            
+
+            firstVisibleSnippet = snippets[0] || null;
             listContainer.replaceChildren();
             document.getElementById('listMeta').textContent = `${snippets.length} 个片段`;
             
@@ -686,7 +712,11 @@
                 }
                 item.append(main, actions);
                 item.onclick = () => showPreviewSnippet(snippet);
-                item.onkeydown = event => { if (event.target === item && event.key === 'Enter') showPreviewSnippet(snippet); };
+                item.onkeydown = event => {
+                    if (event.target !== item || event.key !== 'Enter') return;
+                    if (window.services.macSnippetKeyboardInsert) handleMacSnippetEnter(event, snippet);
+                    else showPreviewSnippet(snippet);
+                };
                 fragment.appendChild(item);
             });
             

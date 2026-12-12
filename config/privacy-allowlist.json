@@ -84,6 +84,24 @@
       "rule": "QUOTED-CREDENTIAL",
       "lineSha256": "eccce0e0b55cbc6b8d5f683a265a360a8733c7da40615be17afa64b8b4b9b860",
       "reason": "临时合成配置中的明显示例值，用于验证用户字段保留"
+    },
+    {
+      "file": "tests/merged-run-log-store.test.js",
+      "rule": "CRED-001",
+      "lineSha256": "27bb42df7aee9e94b671f806f7f5625defcdc14efeca6fe85ebac7cef65cd8d9",
+      "reason": "仅用于验证日志截断、引号与请求头脱敏的本地合成测试值"
+    },
+    {
+      "file": "tests/merged-run-log-store.test.js",
+      "rule": "CRED-002",
+      "lineSha256": "0e0dcc6d3b42450a2e1f73a851298bbc4ede6c30a3de76c6b42e4b22c14e8ac9",
+      "reason": "仅用于验证日志截断、引号与请求头脱敏的本地合成测试值"
+    },
+    {
+      "file": "tests/merged-run-log-store.test.js",
+      "rule": "CRED-001",
+      "lineSha256": "82d6ce99aa7afb8c790342fd51ba36ed390f26472d561e198dd9268a213b60fe",
+      "reason": "仅用于验证日志截断、引号与请求头脱敏的本地合成测试值"
     }
   ]
 }

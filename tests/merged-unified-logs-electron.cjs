@@ -9,7 +9,8 @@ const RealManager = require('../app/software_manager');
 const pythonModule = require('../app/python-manager');
 const environmentModule = require('../app/python-environment');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sanrenjz-统一日志 空格-'));
+const root = process.env.SANRENJZ_LOG_TEST_ROOT;
+assert(root && /^sanrenjz-统一日志 空格-[a-zA-Z0-9]{6}$/.test(path.relative(os.tmpdir(), root)), '请由统一日志测试父进程启动');
 const profile = path.join(root, 'profile');
 const toolsDir = path.join(root, '效率插件');
 const pythonDir = path.join(root, 'Python 插件');
@@ -176,4 +177,3 @@ require('../main');
     setTimeout(()=>app.exit(report.success?0:1),700).unref();
 })().catch(error=>{console.error(error);app.exit(1);});
 setTimeout(async ()=>{console.error('统一日志验收超时');try{await python?.shutdown();manager?.stopAllPlugins();}finally{app.exit(2);}},90000).unref();
-app.once('quit',()=>{try{fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:80});}catch{}});

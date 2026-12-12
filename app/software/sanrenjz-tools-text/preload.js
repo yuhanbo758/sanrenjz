@@ -46,15 +46,20 @@ function updateActivity(filePath, action) {
 }
 
 // 直接插入功能的主要实现
-async function insertContent(content) {
+async function insertContent(content, title = '文本片段') {
     try {
         const result = await ipcRenderer.invoke('insert-content', {
-            title: '文本片段', content: String(content), contentType: 'text-snippet', directInsert: true
+            title, content: String(content), contentType: 'text-snippet', directInsert: true
         });
         if (!result || !result.success) throw new Error(result && (result.error || result.message) || '插入失败');
-        closePlugin();
+        // macOS 宿主已恢复目标焦点并发送粘贴键，无需再次切换焦点。
+        if (process.platform === 'darwin') await ipcRenderer.invoke('close-plugin-window', PLUGIN_NAME);
+        else closePlugin();
+        return true;
     } catch (error) {
-        showNotification('自动插入失败，内容已保留在剪贴板：' + error.message, 'error');
+        const message = process.platform === 'darwin' ? '自动插入失败：' : '自动插入失败，内容已保留在剪贴板：';
+        showNotification(message + error.message, 'error');
+        return false;
     }
 }
 
@@ -395,6 +400,19 @@ window.exports = {
 
 // 服务提供给渲染进程
 window.services = {
+    macSnippetKeyboardInsert: process.platform === 'darwin',
+    activateMacSnippet: async (filePath) => {
+        if (process.platform !== 'darwin') return false;
+        const snippet = findSnippetByPath(filePath);
+        if (!getSettings().autoInsert) {
+            window.services.copySnippet(snippet);
+            showNotification('已复制到剪贴板', 'success');
+            closePlugin();
+            return true;
+        }
+        try { updateActivity(snippet.path, 'used'); } catch (error) { console.warn('最近使用记录保存失败:', error); }
+        return insertContent(snippet.content, snippet.title);
+    },
     getSettings: () => getSettings(),
     
     saveSettings: (settings) => {

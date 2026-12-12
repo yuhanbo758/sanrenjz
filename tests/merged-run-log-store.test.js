@@ -56,6 +56,15 @@ test('敏感字段脱敏，实时通知同步或异步失败不影响日志记�
     assert.equal(store.query().length, 2);
 });
 
+test('带引号的日志值被截断时，分隔符后的内容也应隐藏', () => {
+    const store = new RunLogStore();
+    for (const message of ['password="first,private-tail', "api_key='first;private-tail", 'token="first}private-tail' + 'x'.repeat(65000) + '"']) {
+        const record = store.append(entry('tools', 'fixture', message));
+        assert.match(record.message, /已隐藏/);
+        assert.doesNotMatch(record.message, /private-tail/);
+    }
+});
+
 test('无效筛选严格拒绝，筛选ID只用于内存比较', () => {
     const store = new RunLogStore(); store.append(entry('tools', 'fixture', 'hello'));
     for (const filter of [null, [], { engine: 'unknown' }, { id: 3 }, { id: 'untyped' }, { engine: 'tools', id: 'python:x.py' }, { path: '/sensitive' }]) assert.throws(() => store.query(filter));
@@ -109,6 +118,19 @@ test('统一宿主API汇集实时输出、隐藏来源和筛选导出，保留�
     const invalid = await invoke('runtime:export-logs', { engine: 'tools', id: pythonId });
     assert.equal(invalid.success, false);
     assert.equal(dialogCount, 2, '无效筛选不能进入文件对话框');
+    for (const line of ['Authorization: Bearer private-auth', 'Cookie: first=demo; second=private-cookie',
+        'password="first part,private-tail", status=ok', "api_key='first;private-key'", 'token="a\\"b,private-token"']) {
+        host.python._log(pythonId, 'stderr', line);
+    }
+    const legacy = await invoke('python:logs', pythonId);
+    const unified = (await invoke('runtime:logs')).records;
+    for (const records of [legacy, unified, events.map(event => event.record)]) {
+        const messages = records.map(record => record.message).join('\n');
+        assert.doesNotMatch(messages, /private-/);
+        assert.match(messages, /status=ok/);
+    }
+    assert.equal((await invoke('runtime:export-logs', { id: pythonId })).count, 6);
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /private-/);
     fs.rmSync(path.join(pythonDir, 'settings.json'));
     fs.rmSync(path.join(pythonDir, 'run.py'));
     const removed = await invoke('runtime:logs');
