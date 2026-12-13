@@ -195,7 +195,9 @@ body {font-family:'Segoe UI','Microsoft YaHei UI','Microsoft YaHei',system-ui,sa
 .engine-nav + #plugins-container[hidden], #market-view[hidden] {display:none}
 #market-view {flex:1;min-height:0;overflow:auto}
 #market-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 24px 0;color:#475569;font-size:13px}
-#market-toolbar button,.market-card button {font:inherit;padding:5px 12px;cursor:pointer;background:#fff;border:1px solid #cbd5e1;border-radius:6px}
+#market-toolbar {flex-wrap:wrap}
+#market-status {flex:1}
+#market-toolbar select,#market-toolbar button,.market-card button {font:inherit;padding:5px 12px;cursor:pointer;background:#fff;border:1px solid #cbd5e1;border-radius:6px}
 #market-products {overflow:visible;min-height:0}
 .market-card {cursor:default}
 .market-card .plugin-actions {display:flex;align-items:center;gap:8px;margin-top:auto}

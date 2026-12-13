@@ -4,7 +4,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const root = path.resolve(__dirname, '..');
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'sanrenjz-search-ranking-'));
+const profile = process.env.SANRENJZ_RANKING_TEST_ROOT;
+assert(profile && /^sanrenjz-search-ranking-[a-zA-Z0-9]{6}$/.test(path.relative(os.tmpdir(), profile)));
 app.setPath('userData', profile);
 app.disableHardwareAcceleration();
 const output = path.join(root, 'dist', 'merged-search-ranking-validation');
@@ -77,4 +78,3 @@ app.whenReady().then(async () => {
     }
 }).catch(error => { console.error(error); app.exit(1); });
 setTimeout(() => { console.error('快捷搜索排序验收超时'); app.exit(2); }, 30000).unref();
-app.once('quit', () => { try { fs.rmSync(profile, { recursive: true, force: true }); } catch {} });

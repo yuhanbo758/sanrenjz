@@ -122,6 +122,12 @@ if (!process.versions.electron) {
         await run("document.querySelector('[data-engine=market]').click()");
         await until(() => run("document.querySelector('.market-card .market-primary')?.textContent === '安装'"), '市场未显示安装按钮');
         assert.equal(await run("document.querySelector('#plugins-container').hidden"), true);
+        const filterBy = (id, value) => run("(()=>{const el=document.getElementById('" + id + "'); el.value='" + value + "'; el.dispatchEvent(new Event('change')); return document.querySelectorAll('.market-card').length})()");
+        assert.equal(await filterBy('market-filter', 'update'), 0);
+        assert.equal(await filterBy('market-filter', 'new'), 1);
+        assert.equal(await filterBy('market-pricing', 'free'), 0);
+        assert.equal(await filterBy('market-pricing', 'paid'), 1);
+        assert.equal(await filterBy('market-filter', 'all'), 1);
         await run("document.querySelector('.market-card .market-primary').click()");
         await until(() => run("document.querySelector('#market-purchase-dialog').open"), '付费窗口未显示');
         await run("document.querySelector('#market-buy').click()");

@@ -4,6 +4,9 @@
     const cards = document.getElementById('market-products');
     const status = document.getElementById('market-status');
     const search = document.getElementById('search-box');
+    const filter = document.getElementById('market-filter');
+    const price = document.getElementById('market-pricing');
+    filter.onchange = price.onchange = render;
     const dialog = document.getElementById('market-purchase-dialog');
     const activation = document.getElementById('market-license-dialog');
     const key = document.getElementById('market-card-key');
@@ -31,8 +34,15 @@
     }
     function render() {
         const q = search.value.trim().toLowerCase();
-        const results = items.filter(p => [p.name, p.description, p.entryId, p.engine === 'tools' ? '效率工具' : 'py程序', pricing[p.pricingMode]]
-            .some(text => text.toLowerCase().includes(q)));
+        filter.querySelector('[value=update]').textContent = '可更新 (' + items.filter(p => p.update).length + ')';
+        const results = items.filter(p => {
+            if (filter.value === 'update' && !p.update) return false;
+            if (filter.value === 'installed' && !p.installed) return false;
+            if (filter.value === 'new' && p.installed) return false;
+            if (price.value !== 'all' && price.value !== p.pricingMode) return false;
+            return [p.name, p.description, p.entryId, p.engine === 'tools' ? '效率工具' : 'py程序', pricing[p.pricingMode]]
+                .some(text => String(text || '').toLowerCase().includes(q));
+        });
         cards.replaceChildren();
         for (const p of results) {
             const card = element('article', 'plugin-card market-card');

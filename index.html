@@ -1272,7 +1272,18 @@
     </nav>
     <div id="plugins-container"></div>
     <section id="market-view" aria-label="插件市场" hidden>
-        <div id="market-toolbar"><span id="market-status" role="status"></span><button type="button" id="market-refresh">刷新市场</button></div>
+        <div id="market-toolbar">
+            <select id="market-filter" aria-label="插件安装状态">
+                <option value="all">全部插件</option><option value="update">可更新</option>
+                <option value="installed">已安装</option><option value="new">未安装</option>
+            </select>
+            <select id="market-pricing" aria-label="插件收费方式">
+                <option value="all">全部价格</option><option value="free">完全免费</option>
+                <option value="freemium">可选付费</option><option value="paid">完全付费</option>
+            </select>
+            <span id="market-status" role="status"></span>
+            <button type="button" id="market-refresh">刷新市场</button>
+        </div>
         <div id="market-products"></div>
     </section>
     <dialog id="market-purchase-dialog" class="merge-dialog">
@@ -1716,13 +1727,16 @@
         let currentEngine = 'tools';
         let currentSearchText = ''; // 保存当前搜索文本
 
+        const searchModule = path.join(process.resourcesPath, 'app', 'search_utils.js');
+        const { searchWords } = require(fs.existsSync(searchModule) ? searchModule : path.join(avatarDocumentDirectory, 'app', 'search_utils.js'));
         // 应用搜索过滤
         function applySearch() {
+            const words = searchWords(currentSearchText);
             const cards = document.querySelectorAll('#plugins-container .plugin-card');
             cards.forEach(card => {
                 const title = card.querySelector('h3').textContent.toLowerCase();
                 const text = `${title} ${card.dataset.description || ''}`;
-                card.style.display = (card.dataset.engine === currentEngine && text.includes(currentSearchText)) ? 'flex' : 'none';
+                card.style.display = (card.dataset.engine === currentEngine && words.every(word => text.includes(word) || card.dataset.keywords.includes(word))) ? 'flex' : 'none';
             });
         }
 
@@ -1762,6 +1776,7 @@
                     const card = document.createElement('div');
                     card.className = 'plugin-card';
                     card.dataset.engine = plugin.engine || 'tools';
+                    card.dataset.keywords = plugin.cardKeywords || '';
                     card.dataset.pluginId = plugin.id || '';
                     card.dataset.description = `${plugin.description || ''} ${plugin.id || ''}`.toLowerCase();
                     

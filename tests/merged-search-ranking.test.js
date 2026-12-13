@@ -49,9 +49,16 @@ test('无匹配、空查询与数量限制保持一致', () => {
 });
 
 test('真实快捷搜索页面输入路径及匹配标记验收', () => {
-    const env = { ...process.env };
+    const parent = fs.realpathSync(require('os').tmpdir());
+    const profile = fs.mkdtempSync(path.join(parent, 'sanrenjz-search-ranking-'));
+    const env = { ...process.env, SANRENJZ_RANKING_TEST_ROOT: profile };
     delete env.ELECTRON_RUN_AS_NODE;
     const result = spawnSync(require('electron'), [path.join(__dirname, 'merged-search-ranking-electron.cjs')], { env, windowsHide: true, encoding: 'utf8', timeout: 35000, maxBuffer: 2 * 1024 * 1024 });
+    if (result.status !== null) {
+        assert.equal(fs.realpathSync(profile), profile);
+        assert.equal(path.dirname(profile), parent);
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
     const log = path.join(__dirname, '..', 'dist', 'merged-search-ranking-console.log');
     fs.mkdirSync(path.dirname(log), { recursive: true });
     fs.writeFileSync(log, (result.stdout || '') + (result.stderr || ''), 'utf8');

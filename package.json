@@ -1,7 +1,7 @@
 {
   "name": "sanrenjz",
   "version": "0.2.5",
-  "description": "三人聚智：效率工具与 Python 程序管理",
+  "description": "三人聚智 —— 集快捷启动、实用工具、AI 助手、Python 程序管理与自动化工作流于一体的桌面效率平台。",
   "main": "main.js",
   "scripts": {
     "start": "node scripts/start-app.cjs",
@@ -59,6 +59,7 @@
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",
     "pdfjs-dist": "^2.16.105",
+    "pinyin-pro": "3.29.5",
     "qrcode": "^1.5.4",
     "read-excel-file": "6.0.3",
     "selfsigned": "2.4.1",

@@ -134,7 +134,6 @@ class PluginManager {
             console.log(`获取插件存储: ${pluginName} - ${key}`);
             const storage = this.loadPluginStorage(pluginName);
             const result = storage[key] || null;
-            console.log(`存储结果:`, result);
             return result;
         } catch (error) {
             console.error(`获取插件存储失败: ${pluginName} - ${key}`, error);
@@ -144,7 +143,6 @@ class PluginManager {
 
     setPluginStorageItem(pluginName, key, value) {
         try {
-            console.log(`设置插件存储: ${pluginName} - ${key}`, '值:', value);
             
             // 确保值是可序列化的
             let serializableValue = value;
@@ -1941,7 +1939,6 @@ class PluginManager {
         let logContext = this._pluginLogContext(pluginPath);
         try {
             assertPluginAvailable(pluginPath);
-            console.log('🎯 执行插件功能:', feature.code, '选中文本:', selectedText);
             
             const pluginJsonPath = path.join(pluginPath, 'plugin.json');
             
@@ -2027,7 +2024,6 @@ class PluginManager {
                     })();
                 `);
 
-                console.log('插件功能执行结果:', result);
 
                 if (result && result.success) {
                     this._emitLog(logContext, 'system', '插件功能已执行');

@@ -2227,7 +2227,11 @@ ipcMain.handle('get-plugin-management-list', async () => {
 });
 
 // 隐藏只影响主界面卡片；搜索、超级面板和管理列表继续使用完整插件目录。
-ipcMain.handle('get-main-plugin-list', async () => mergedHost ? mergedHost.list(false) : []);
+const searchTools = require(app.isPackaged ? path.join(process.resourcesPath, 'app', 'search_utils.js') : './app/search_utils');
+ipcMain.handle('get-main-plugin-list', async () => {
+    const entries = mergedHost ? await mergedHost.list(false) : [];
+    return entries.map(item => ({ ...item, cardKeywords: searchTools.cardSearchText(item) }));
+});
 
 ipcMain.handle('set-plugin-preference', async (_event, pluginName, key, value) => {
     try {
@@ -2438,6 +2442,7 @@ async function buildSearchCatalog() {
         const customKeywords = customSettings?.enabled && Array.isArray(customSettings.keywords) ? customSettings.keywords : [];
         return {
             ...plugin,
+            engine: 'tools', id: 'tools:' + path.basename(plugin.path),
             logoUrl: await resolvePluginLogoUrl(plugin.path),
             searchText: [plugin.name, plugin.description, ...customKeywords].filter(Boolean).join('\n').toLowerCase()
         };
@@ -2449,6 +2454,7 @@ async function buildSearchCatalog() {
             contents.push({
                 ...content,
                 pluginName: plugin.name,
+                pluginId: normalizedPlugins[pluginIndex].id,
                 pluginPath: plugin.path,
                 logoUrl: normalizedPlugins[pluginIndex].logoUrl,
                 contentType: content.type || 'unknown',
@@ -2458,7 +2464,8 @@ async function buildSearchCatalog() {
             });
         }
     });
-    return { version: searchCatalogCache.version, plugins: [...normalizedPlugins.map(p => ({ ...p, engine: 'tools', id: `tools:${path.basename(p.path)}` })), ...(mergedHost ? await mergedHost.searchEntries() : [])], contents };
+    const entries = [...normalizedPlugins, ...(mergedHost ? await mergedHost.searchEntries() : [])];
+    return { version: searchCatalogCache.version, ...searchTools.prepareSearch(entries, contents) };
 }
 
 ipcMain.handle('search-catalog-get', async (event, options = {}) => {
@@ -2887,7 +2894,6 @@ ipcMain.handle('get-plugin-contents', async (event, pluginPath) => getPluginCont
 // 插入内容（文本片段等）
 ipcMain.handle('insert-content', async (event, content) => {
     try {
-        console.log('准备复制内容:', content.title, '类型:', content.contentType || content.type);
 
         // 只处理文本片段类型的内容
         if (content.contentType !== 'text-snippet' && content.type !== 'text-snippet') {
@@ -3741,7 +3747,6 @@ function getPluginIcon(pluginName) {
 // 添加 IPC 处理：运行插件操作
 ipcMain.handle('run-plugin-action', async (event, { pluginPath, feature, clipboardText }) => {
     try {
-        console.log('运行插件操作:', { pluginPath, feature: feature.code, clipboardText });
 
         if (pluginManager) {
             // 传递剪贴板文本到插件
@@ -3766,7 +3771,6 @@ ipcMain.handle('run-plugin-action', async (event, { pluginPath, feature, clipboa
 // 添加 IPC 处理：执行系统命令
 ipcMain.handle('execute-system-command', async (event, { command, args, clipboardText }) => {
     try {
-        console.log('执行系统命令:', { command, args, clipboardText });
 
         const { shell } = require('electron');
 
@@ -4551,7 +4555,6 @@ ipcMain.on('plugin-storage-get', (event, pluginName, key) => {
     try {
         if (pluginManager) {
             const result = pluginManager.getPluginStorageItem(pluginName, key);
-            console.log(`插件存储获取: ${pluginName} - ${key}`, '结果:', result);
             event.returnValue = result;
         } else {
             console.error('插件管理器未初始化');
@@ -5091,7 +5094,6 @@ ipcMain.handle('open-add-plugin-dialog', async () => {
 // 添加 IPC 处理：统一执行超级面板功能
 ipcMain.handle('execute-super-panel-action', async (event, { action, clipboardText }) => {
     try {
-        console.log('执行超级面板功能:', action);
 
         // 根据操作类型执行不同的逻辑
         if (action.type === 'builtin') {
@@ -8196,7 +8198,6 @@ function createSuperPanelSettingsHtml() {
 // 添加 IPC 处理：获取所有超级面板功能
 ipcMain.handle('get-all-super-panel-actions', async (event, selectedText) => {
     try {
-        console.log('🎯 获取所有超级面板功能，选中文本:', selectedText);
 
         let allActions = [];
 

@@ -7,7 +7,8 @@ const RealManager = require('../app/software_manager');
 const { PluginCatalog } = require('../app/plugin-catalog');
 const pythonModule = require('../app/python-manager');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sanrenjz-搜索运行 中文-'));
+const root = process.env.SANRENJZ_SEARCH_TEST_ROOT;
+assert(root && /^sanrenjz-搜索运行 中文-[a-zA-Z0-9]{6}$/.test(path.relative(os.tmpdir(), root)));
 const profile = path.join(root, 'profile');
 const toolsDir = path.join(root, '效率插件');
 const pythonDir = path.join(root, 'Python 插件');
@@ -86,7 +87,7 @@ async function until(fn, message) {
 }
 require('../main');
 (async () => {
-    await mainReady;
+    const mainWin = await mainReady;
     // 仅截断桌面副作用；目录生成、插件命令和 Python 分发仍走真实宿主 IPC。
     ipcMain.removeHandler('insert-content');
     ipcMain.handle('insert-content', (_event, value) => { inserted.push(value); return failInsertion ? { success: false, error: '隔离片段写入失败 <标签>' } : { success: true }; });
@@ -115,7 +116,20 @@ require('../main');
         check(await evaluate('plugins.some(item=>item.name==="隐藏效率工具") && plugins.some(item=>item.id===\'python:隐藏 Python/run.py\')'), '快捷搜索保留两类隐藏插件');
         check(await evaluate('pluginContents.some(item=>item.contentType==="text-snippet" && item.title==="隔离片段 验证")'), '真实宿主读取隔离 Markdown 片段目录');
 
-        await select('静态验收入口');
+        await until(() => mainWin.webContents.executeJavaScript("cachedPlugins?.length===3"), '主界面未加载');
+        check(await mainWin.webContents.executeJavaScript("currentSearchText='jtysrk';applySearch();Array.from(document.querySelectorAll('#plugins-container .plugin-card')).filter(el=>el.style.display!=='none').map(el=>el.dataset.pluginId).join()==='tools:good'"), '主界面用命令首字母找到插件');
+        await input('jtysrk');
+        check(await evaluate("filteredResults[0]?.title==='静态验收入口'"), '静态命令支持拼音首字母');
+        await evaluate("document.querySelector('.result-item .quick-action').click();true;");
+        check(!manager.pluginWindows.has(toolName) && await evaluate("filteredResults[0].favorite"), '点星号收藏不会运行命令');
+        await key('k', { ctrlKey: true });
+        await evaluate("aliasInput.value='独立别名';document.getElementById('options-form').requestSubmit();true;");
+        await input('独立别名');
+        check(await evaluate("filteredResults[0]?.title==='静态验收入口'"), '自定义别名可以直达命令');
+        await win.loadFile(path.resolve(__dirname, '../search-window.html'));
+        await until(() => evaluate("!!filteredResults[0]?.favorite"), '重载后未显示收藏');
+        check(await evaluate("filteredResults[0]?.alias==='独立别名' && searchInput.value===''"), '收藏和别名重载后保留');
+        await select('独立别名');
         await until(() => manager.pluginWindows.has(toolName), '命令没有创建插件窗口');
         const toolWindow = manager.pluginWindows.get(toolName);
         check((await toolWindow.webContents.executeJavaScript('window.actions')).includes('static-fixture'), '静态命令通过真实 PluginManager 派发到功能处理器');
@@ -174,6 +188,16 @@ require('../main');
         await key('Enter', { repeat: true }); await delay(120);
         check(pythonCalls.length === before, '按住回车的重复事件不会重复启动插件');
 
+        await input('');
+        check(await evaluate("filteredResults[0].favorite && filteredResults.some(r=>r.engine==='python' && r.frequency===2) && filteredResults.length===3"), '空查询展示收藏和成功运行的记录，过滤失败、取消和片段');
+        check(await evaluate("!localStorage.getItem(storageKey).includes('隔离片段') && !localStorage.getItem(storageKey).includes('隐藏 Python')"), '使用记录不含查询、插件名称和片段标题');
+        await evaluate("document.querySelector('.notification')?.remove();true;");
+        win.setSize(600,400); await delay(120);
+        check(await evaluate("document.querySelector('.search-footer').getBoundingClientRect().bottom<=innerHeight+1 && document.body.scrollWidth<=innerWidth"), '标准尺寸下底部操作可见');
+        fs.writeFileSync(path.join(output, 'favorites.png'), (await win.webContents.capturePage()).toPNG());
+        await key('k', { ctrlKey:true });
+        await evaluate("rememberInput.checked=false;document.getElementById('options-form').requestSubmit();true;");
+        check(await evaluate("!preferences.remember && filteredResults.length===1 && filteredResults[0].favorite && !filteredResults[0].used"), '关闭历史时清除统计并保留收藏');
         await invoke('unified:preference', pyId, 'showInMainUI', true);
         let catalog = await refresh();
         check(catalog.plugins.some(item => item.id === pyId), '显示偏好变化后搜索仍保持 Python 目录');
@@ -202,4 +226,3 @@ require('../main');
     }
 })().catch(error => { console.error(error); app.exit(1); });
 setTimeout(() => { console.error('搜索宿主回归超时'); app.exit(2); }, 80000).unref();
-app.once('quit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });

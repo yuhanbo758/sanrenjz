@@ -275,6 +275,10 @@ async function runSmoke({ root = path.resolve(__dirname, '..'), platform, arch, 
             record(initial.list.every(item => typeof item.path === 'string' && inside(pluginRoot, item.path)), 'writable-plugin-root-isolation');
             record(initial.python.mode === 'none' && !initial.python.configured, 'python-default-unconfigured');
             record(initial.list.every(item => !item.isRunning && !item.autoStart), 'no-business-autostart');
+            stage = 'search-index';
+            // 安装态的搜索模块和拼音依赖分别位于 resources 与 ASAR，须从真实宿主验证。
+            const searchReady = await evaluate("(async()=>{const ipc=require('electron').ipcRenderer;const catalog=await ipc.invoke('search-catalog-get');return catalog.contents.some(row=>row.title==='图片压缩' && row.searchTerms?.includes('tpys') && row.searchTerms.includes('tupianyasuo'));})()");
+            record(searchReady === true, 'packaged-pinyin-index');
             stage = 'engine-navigation';
             record(await evaluate("Boolean(document.querySelector('[data-engine=tools]') && document.querySelector('[data-engine=python]'))"), 'both-engine-menus');
             await evaluate("document.querySelector('[data-engine=python]').click();true");
