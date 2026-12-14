@@ -60,7 +60,7 @@ async function processStep({host,assets,id,text,files,signal}) {
     let result;
     signal.throwIfAborted();
     if (item.engine==='python') {
-        const runtime=await host.environment.resolve();
+        const runtime=await (host.python?.resolveRuntime?.(id)??host.environment.resolve());
         // 文本适配器不触发 Tk 主窗口。显式声明 JSON 的脚本自行处理 --sjz-workflow。
         const py="import sys,runpy\nf=runpy.run_path(sys.argv[1])['sjz_transform']\ns=f(sys.stdin.buffer.read().decode('utf8'))\nassert isinstance(s,str)\nsys.stdout.buffer.write(s.encode('utf8'))";
         const args=mode==='text'?['-c',py,file]:[file,'--sjz-workflow'];

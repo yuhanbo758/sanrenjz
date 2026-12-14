@@ -75,7 +75,7 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
         }
     }
     function jobs(list) {
-        el('editor-tab').textContent='工作流编辑器'+(list.some(j=>j.count)?' · 待办':'');
+        el('editor-tab').lastChild.textContent='工作流编辑器'+(list.some(j=>j.count)?' · 待办':'');
         const box=el('jobs');box.replaceChildren();
         for (const job of list) {
             const line=node('article',box);
@@ -143,7 +143,7 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
         const python=d.kind==='python',rust=d.kind==='rust';
         const card=bubble('assistant',d.name+' · '+(python?'Python 程序':rust?'Rust 程序':'效率工具')+'\n'+d.description+
             '\n'+(python||rust?'本机代码可以访问文件和系统，请核对后再运行。':'仅在信任下方源码时安装。'));
-        if (d.check) node('p',card,(d.repaired?'已自动修复并复查 · ':'')+d.check.label);
+        if (d.check) node('p',card,'第 '+d.round+' 稿 · '+(d.repaired?'已自动修复并复查 · ':'')+d.check.label);
         if (d.before) {
             if (d.changes) {
                 node('p',card,'原生页面具有本机权限，更新插件可能覆盖本地改动。请核对每处变化。');
@@ -164,14 +164,17 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
             catch(e) {install.disabled=false;throw e;}
             install.remove();
             node('p',card,(result.updated?'已备份并更新 · ':'已安装 · ')+result.folder);
-            if (result.updated && el('mode').value==='edit') await window.studio.targets(result.id);
+            await window.studio.installed(d,result.id);
             button(card,'打开 '+d.name,async()=>{
                 const r=await ipc.invoke('unified:run',result.id);
                 if (!r.success) throw Error(r.error||'请在程序页检查运行环境与依赖。');
             });
             button(card,'继续修改',()=>window.studio.edit(result.id));
             await loadPlugins(true);
+            el('history').scrollTop=el('history').scrollHeight;
         });
+        install.dataset.draft=d.token;
+        install.className='primary';
     }
     el('rust').onclick=async()=>{
         const dialog=document.getElementById('rust-import');

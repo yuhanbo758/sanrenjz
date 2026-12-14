@@ -15,7 +15,7 @@ const SUPPORT_DIR = path.join(__dirname, 'python-support');
 // 只识别已核实的标准模板，不能把恰好调用同名 helper 的自定义启动器覆盖掉。
 const LEGACY_HELPER_HASHES = {
     'VBS运行.vbs': new Set(['d3ec37be1aa7d2122b5ce7ea0e7019cd1ad14d4c0f5aab86afb9e13c681ab6ec', '1584240a02548b1f101c6226a58f2945387575e5b597121ea7f2c59536f1380f', '9338b7da490fb9546b81d250cf4d258b1ad1ec8a4e0c642557eccc0960389a7b', 'e1be5e05f6d470aed2fd8fc1fcef098a5568cacf778eb33ab918d6e41b5ceba3']),
-    'standalone_launcher.py': new Set(['31a17eaa9dcafc7b89d8a8fd7b6b5059bd6f73654d5d39aca249450a42e71ae6', 'de48adef7be52d9b62f458c4cfa9f7882337e898b984d6ced1db74b593fe1a03', '450f4fee41308c01555625979c7a768485ee98b8b462d86fdb7fb66aa7daf0f2']),
+    'standalone_launcher.py': new Set(['1bb4aa770c4736da0ea170f63f4ad9538231e420026bebc51ffae9682e78c7cd', '31a17eaa9dcafc7b89d8a8fd7b6b5059bd6f73654d5d39aca249450a42e71ae6', 'de48adef7be52d9b62f458c4cfa9f7882337e898b984d6ced1db74b593fe1a03', '450f4fee41308c01555625979c7a768485ee98b8b462d86fdb7fb66aa7daf0f2']),
     'plugin_config_runtime.py': new Set(['5c4c795b7ce8fdaa63bc62cd847657bba3053ea3e8f342ab2c963f1a8ea94942'])
 };
 
@@ -401,9 +401,13 @@ class PythonManager {
         });
     }
 
+    async resolveRuntime(id) {
+        return require('./plugin-dependencies').resolvePython(this, id);
+    }
+
     async dependencyPlan(id, resolvedRuntime) {
         const item = this._find(id);
-        const runtime = resolvedRuntime || await this.environment.resolve();
+        const runtime = resolvedRuntime || await this.resolveRuntime(id);
         if (!item.requirementsPath || !fs.readFileSync(item.requirementsPath, 'utf8').split(/\r?\n/).some((line) => line.trim() && !line.trim().startsWith('#'))) {
             return { id, requiresDependencies: false, packages: [], requirementsPath: item.requirementsPath, executable: runtime.executable };
         }
@@ -462,7 +466,7 @@ class PythonManager {
         try {
             const item = this._find(id);
             assertPluginAvailable(item.path);
-            const runtime = await this.environment.resolve();
+            const runtime = await this.resolveRuntime(id);
             if (!this.pending.has(id) || this.closing) throw failure('启动已取消', 'PYTHON_CANCELLED');
             const plan = await this.dependencyPlan(id, runtime);
             if (plan.requiresDependencies && !installDependencies) return plan;

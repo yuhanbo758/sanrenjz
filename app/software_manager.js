@@ -14,6 +14,18 @@ const HOST_DEBUG_MESSAGES = new Set(['自定义标题栏创建完成', '点击�
 const HOST_DEBUG_PREFIXES = ['点击钉住按钮，当前状态:', '钉住状态更新为:', '插件初始钉住状态:', '收到钉住状态更新事件:', '模拟键盘按键:', '键盘模拟完成，退出码:',
     '插件存储设置开始:', '插件存储设置结果:', '插件存储获取开始:', '插件存储获取完成:', '插件存储获取结果:', '插件存储删除开始:', '插件存储删除结果:', '序列化测试通过:'];
 
+// 旧版生成的 Rust 外壳使用随宿主更新的运行器，不改写插件文件或自定义 preload。
+function pluginPreload(folder, config) {
+    const preload = config.preload ? path.join(folder, config.preload) : undefined;
+    if (config.preload === 'preload.js' && (config.studioKind === 'rust' || config.category === 'Rust') && fs.existsSync(preload)) {
+        const digest = crypto.createHash('sha256').update(fs.readFileSync(preload, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
+        if (digest === 'ced25214a7efdf6384a9f3f61d97c45ab3a2fea8ddd9c6e1b6826c6ce0023d3f') {
+            return { preload: path.join(app.getAppPath(), 'assets/rust/preload.js'), additionalArguments: ['--sjz-rust-dir=' + folder] };
+        }
+    }
+    return { preload };
+}
+
 class PluginManager {
     constructor(mainWindow, { loadSettings: readHostSettings, onLog } = {}) {
         try {
@@ -556,7 +568,7 @@ class PluginManager {
                 webSecurity: pluginConfig.studioFrame === true,
                 webviewTag: pluginName === '网页浏览',
                 // 如果有preload脚本，加载它
-                preload: pluginConfig.preload ? path.join(pluginPath, pluginConfig.preload) : undefined
+                ...pluginPreload(pluginPath, pluginConfig)
             },
             show: false
         });
@@ -1360,7 +1372,7 @@ class PluginManager {
                 contextIsolation: false,
                 enableRemoteModule: true,
                 webSecurity: false,
-                preload: pluginConfig.preload ? path.join(pluginPath, pluginConfig.preload) : undefined
+                ...pluginPreload(pluginPath, pluginConfig)
             }
         });
         const logContext = this._pluginLogContext(pluginPath, pluginName);

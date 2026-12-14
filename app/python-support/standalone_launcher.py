@@ -1,5 +1,7 @@
 """三人聚智插件独立启动：只使用新宿主保存的解释器，不访问旧产品配置。"""
 import ctypes
+import hashlib
+import re
 import json
 import os
 from pathlib import Path
@@ -35,6 +37,20 @@ def resolve_launch(plugin, settings_file=None):
     entry = (plugin / metadata['main_file']).resolve()
     if not entry.is_relative_to(plugin) or entry.suffix.lower() not in ('.py', '.pyw') or not entry.is_file():
         raise ValueError('独立启动需要插件目录内存在的明文 .py 入口')
+    plugin_id = 'python:' + entry.relative_to(plugin.parent).as_posix()
+    private = settings_file.parent / 'plugin-environments' / hashlib.sha256(plugin_id.encode()).hexdigest()[:24]
+    pointer = private / 'active.json'
+    if pointer.exists():
+        state = json.loads(pointer.read_text(encoding='utf-8'))
+        if (state.get('id') != plugin_id or Path(state['base']) != executable
+                or not re.fullmatch('[a-f0-9]{24}', state['key'])):
+            raise ValueError('独立环境与当前解释器不匹配，请在三人聚智中重建')
+        venv = private / state['key']
+        executable = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+        if not executable.is_file() or not (venv / 'pyvenv.cfg').is_file():
+            raise FileNotFoundError('独立环境已失效，请重建')
+        environment.update(VIRTUAL_ENV=str(venv), PYTHONNOUSERSITE='1', PIP_REQUIRE_VIRTUALENV='1')
+        environment['PATH'] = str(executable.parent) + os.pathsep + environment['PATH']
     # 先解析统一配置，再运行插件；随包运行时的优先级高于系统同名模块。
     sys.path.insert(0, str(plugin))
     from plugin_config_runtime import initialize_config, get_config_directory

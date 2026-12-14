@@ -1043,7 +1043,7 @@
             justify-content: flex-end;
         }
 
-        .details-btn, .rust-run, .studio-edit {
+        .details-btn, .rust-run, .studio-edit, .studio-deps {
             padding: 6px 12px;
             border: 1px solid var(--border-color);
             background: #fff;
@@ -1282,7 +1282,8 @@
         <strong>Rust 单文件程序</strong>
         <button type="button" id="studio-rust">＋ 添加 .rs 文件</button>
         <button type="button" id="rust-generate">用 AI 生成</button>
-        <small>双击卡片直接运行，使用本机 rustc。输入数据后可再次运行。只添加可信程序。</small>
+        <button type="button" id="rust-environment">Rust 环境</button>
+        <small>双击运行可信程序，可为每个程序单独管理 Cargo 依赖。</small>
     </section>
     <dialog class="merge-dialog" id="rust-import">
         <h2>添加 Rust 程序</h2><p id="rust-name"></p>
@@ -1844,6 +1845,7 @@
                         <div class="plugin-actions">
                             <button class="details-btn" type="button">详情</button>
                             ${plugin.studioKind==='rust'?'<button class="rust-run" type="button">运行</button>':''}
+                            ${plugin.studioKind==='rust'||plugin.engine==='python'?'<button class="studio-deps" type="button">依赖</button>':''}
                             ${plugin.studioKind || (plugin.engine==='python' && /\.pyw?$/i.test(plugin.path))?'<button class="studio-edit" type="button">AI 修改</button>':''}
                             ${plugin.engine === 'python' ? `<button class="py-run" type="button">运行</button><button class="py-stop" type="button" ${plugin.isRunning ? '' : 'disabled'}>停止</button><button class="py-logs" type="button">日志</button>` : ''}
                         </div>
@@ -3062,6 +3064,7 @@
     <script src="merged-ui.js"></script>
     <script src="assets/file-drop.js"></script>
     <script src="assets/dashboard.js"></script>
+    <script src="assets/studio-management.js"></script>
     <script src="assets/studio-editor.js"></script>
     <script src="assets/studio.js"></script>
     <script src="assets/plugin-market-ui.js"></script>

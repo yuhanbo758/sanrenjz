@@ -2,6 +2,22 @@
     const root = document.getElementById('studio');
     root.innerHTML = require('fs').readFileSync(require('path').join(avatarDocumentDirectory,'assets','studio.html'),'utf8');
     const el = name => document.getElementById('studio-'+name);
+    const icons=[
+        'M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3ZM8 9h8M8 13h5',
+        'M3 4h18v16H3zM3 16l5-5 4 4 3-3 6 6M16 8h.1',
+        'M3 3h6v6H3zM15 15h6v6h-6zM9 6h6a3 3 0 0 1 3 3v6M6 9v6a3 3 0 0 0 3 3h6',
+        'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+        'M3 4h18v16H3zM3 9h18M9 9v11',
+        'M8 6l-6 6 6 6M16 6l6 6-6 6M14 3l-4 18',
+        'M4 4h16v16H4zM8 2v2m8-2v2M8 20v2m8-2v2M2 8h2m-2 8h2m16-8h2m-2 8h2M9 9h6v6H9z',
+        'M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5Z',
+        'M4 16L17 3l4 4L8 20H4zM14 6l4 4M13 20h8'
+    ];
+    const hints=['整理文本与数据','制作桌面小程序','编写高效处理工具','按需求编排操作','续写、检查与回退','批量转换与命名'];
+    root.querySelectorAll('.studio-nav [aria-pressed],[data-example]').forEach((button,i)=>{
+        button.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+(icons[i]||icons[1])+'"/></svg>');
+        if (i>=4) button.append(Object.assign(document.createElement('small'),{textContent:hints[i-4]}));
+    });
     const ipc = require('electron').ipcRenderer;
     const engine = el('engine'), model = el('model'), status = el('status'), history = el('history'), input = el('input');
     const defaults = {width:1200,format:'webp',quality:85,number:true,prefix:''};
@@ -19,7 +35,16 @@
         } catch { status.textContent='无法保存偏好，原记录已保留。'; }
     };
     if (prefs.engine==='opencode') engine.value='opencode';
-    let existing=null, selection=0;
+    let existing=null, selection=0, draft=null;
+    const management=window.createStudioManagement({call,ipc,el,refresh:targets});
+    function continueDraft(d) {
+        draft=d;
+        el('round').hidden=!d;
+        el('round').querySelector('strong').textContent=d?d.name+' · 第 '+d.round+' 稿 · 下一条将在此稿上修改':'';
+        if (d) input.focus();
+    }
+    el('detach').onclick=()=>continueDraft(null);
+    el('versions').onclick=()=>management.versions(existing);
     let messages = [], paths = [], ready = false, initialized = false, busy = false, running = false, revision = 0;
     async function call(op, data={}) {
         const result = await ipc.invoke('studio:request',op,{engine:engine.value,...data});
@@ -35,6 +60,7 @@
         if (['editor','market'].includes(selected)) editor.refresh();
     }
     function clear() {
+        continueDraft(null);
         call('draft-clear').catch(()=>{}); messages = []; history.replaceChildren(); el('welcome').hidden=false;
     }
     function buttons() {
@@ -42,6 +68,11 @@
         el('send').disabled = busy || !ready || !model.value || (el('mode').value==='edit'&&!existing);
         el('test').disabled=busy||!existing;
         el('undo').disabled=busy||!existing?.undo;
+        el('versions').disabled=busy||!existing;
+        el('detach').disabled=busy;
+        el('project-name').textContent=existing?existing.name:'选择要开发的插件';
+        el('project').querySelector('p').textContent=existing?'当前入口 · '+existing.digest.slice(0,10)+'  /  修改前自动保存版本':'选择下方插件，核对源码后再描述要做的修改。';
+        history.querySelectorAll('button[data-draft]').forEach(b=>b.disabled=busy);
     }
     async function task(op, action) {
         if (busy) return;
@@ -101,8 +132,10 @@
     for (const id of ['market','editor']) el(id+'-tab').onclick=()=>page(id);
     const mode=el('mode');
     async function selectTarget() {
+        continueDraft(null);
         const ticket=++selection;
         existing=null;buttons();
+        input.placeholder='描述要修改的功能，或先点本地检查';
         el('existing-source').textContent=el('diagnostic').textContent='';
         el('sample').hidden=true;el('sample-result').textContent='';
         el('sample-in').value=el('sample-out').value='';
@@ -156,17 +189,19 @@
         if (r.updated) {await targets(id);status.textContent='已恢复上一个版本。';}
         else status.textContent='已取消。';
     });
-    mode.onchange=(event,id)=>{
-        el('existing').hidden=mode.value!=='edit';
+    mode.onchange=async(event,id)=>{
+        continueDraft(null);
+        el('project').hidden=el('existing').hidden=mode.value!=='edit';
         el('find').hidden=mode.value!=='chat';
         el('retry-label').hidden=!['tools','python','rust','edit'].includes(mode.value);
-        if (mode.value==='edit') targets(id);
-        else {selection++;existing=null;el('existing-source').textContent='';buttons();}
+        const loading=mode.value==='edit'?targets(id):null;
+        if (!loading) {selection++;existing=null;el('existing-source').textContent='';buttons();}
         el('mode-help').textContent=({chat:'',tools:'离线 HTML 工具 · 先预览再安装',python:'标准库 Tkinter 窗口 · 先预览再安装',
-            rust:'标准库 Rust · 本机编译检查',edit:'备份后更新，可恢复上一版',plan:'向所选模型发送可见插件和操作名称',image:'生成可修改的图片步骤'})[mode.value];
+            rust:'标准库 Rust · 本机编译检查',edit:'可连续修改草稿，确认后再应用',plan:'向所选模型发送可见插件和操作名称',image:'生成可修改的图片步骤'})[mode.value];
         el('send').textContent=mode.value==='chat'?'发送':mode.value==='edit'?'生成修改稿':'生成';
-        input.placeholder=({chat:'输入问题，Ctrl + Enter 发送',tools:'例如：制作一个文本行去重和统计工具',python:'例如：生成一个带清空按钮的单位换算器',
+        input.placeholder=({chat:'描述问题，或从上方选择一个任务…',tools:'例如：制作一个文本行去重和统计工具',python:'例如：生成一个带清空按钮的单位换算器',
             rust:'例如：统计输入文字的行数和单词数',edit:'描述要修改的功能，或先点本地检查',plan:'例如：把图片缩放到 1200 像素，转成 WebP 再校验',image:'描述宽度、格式和编号规则'})[mode.value];
+        await loading;
     };
     function example(button) {
         if (busy && !el('stop').hidden) return;
@@ -231,6 +266,7 @@
             try {
                 if (['tools','python','rust','edit','plan'].includes(kind)) {
                     const request={kind,route:model.value,messages:[user],repair:el('retry').checked};
+                    if (draft) request.previousToken=draft.token;
                     if (kind==='edit') Object.assign(request,{id:existing.id,digest:existing.digest});
                     if (kind==='plan') {
                         await editor.refresh();
@@ -240,6 +276,8 @@
                         const d=await call('draft-create',request);
                         if (d.canceled) {item.remove();status.textContent='已取消。';return;}
                         editor.preview(d);
+                        continueDraft(d);
+                        history.scrollTop=history.scrollHeight;
                     }
                     input.value='';status.textContent='';
                     return;
@@ -355,5 +393,11 @@
         page(false);mode.value=value;mode.onchange(null,id);input.focus();
     }
     document.getElementById('rust-generate').onclick=()=>openMode('rust');
-    window.studio={open:()=>{if (!initialized) {initialized=true;refresh();}},edit:id=>openMode('edit',id),targets};
+    window.studio={dependencies:management.dependencies,installed:async(d,id)=>{
+        if (draft?.token===d.token) {
+            mode.value='edit';
+            await mode.onchange(null,id);
+            input.placeholder='继续修改「'+d.name+'」，或切换模式开始新任务';
+        } else if (mode.value==='edit'&&existing?.id===id) await targets(id);
+    },open:()=>{if (!initialized) {initialized=true;refresh();}},edit:id=>openMode('edit',id),targets};
 })();

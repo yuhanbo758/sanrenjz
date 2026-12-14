@@ -8,15 +8,17 @@ const {checkFiles} = require('./file-actions');
 function createStudioService({host,manager,assistant,assets,icons,backups,dialog,window,notify,exclusive}) {
     const plugins=createStudioPlugins({host,manager,assistant,assets,icons,backups});
     const triggers=flows.createTriggers(notify);
-    const pick=async(title,properties,filters)=>{
-        const r=await dialog.showOpenDialog(window(),{title,properties,filters});
+    const pick=async(title,properties,filters,defaultPath)=>{
+        const r=await dialog.showOpenDialog(window(),{title,properties,filters,defaultPath});
         return r.canceled?null:r.filePaths[0];
     };
     const confirm=async(message,detail,button)=>(await dialog.showMessageBox(window(),{
         type:'question',message,detail,buttons:['取消',button],defaultId:0,cancelId:0
     })).response===1;
+    const environments=require('./studio-environment-service').createEnvironmentService({host,manager,confirm,pick});
     let activeAI=false;
     async function handle(op,r,progress) {
+        if (op.startsWith('draft-env-')) return environments.handle(op,r,progress);
         if (op==='draft-list') return {items:await plugins.list()};
         if (op==='draft-read') return plugins.preview(r.id);
         if (op==='draft-test') return {check:await plugins.test(r.id)};
@@ -26,6 +28,13 @@ function createStudioService({host,manager,assistant,assets,icons,backups,dialog
             if (!await confirm('试运行已安装的“'+p.name+'”？','会执行程序代码。Python 和 Rust 拥有本机权限，请仅运行可信程序。本次不调用 AI。','试运行')) return {canceled:true};
             return exclusive(signal=>require('./workflow-protocol').processStep({host,assets,id:r.id,text:r.text,files:[],signal}));
         }
+        if (op==='draft-history') return plugins.history(r.id,r.key);
+        if (op==='draft-restore') {
+            if (!r.key||!r.digest) throw Error('请先选择并对比版本。');
+            const p=await plugins.preview(r.id);
+            if (!await confirm('恢复“'+p.name+'”到所选版本？','当前入口也会进入版本历史。配置、依赖和其他文件保持不变。','恢复版本')) return {canceled:true};
+            return plugins.restore(r.id,r.key,r.digest);
+        }
         if (op==='draft-undo') {
             if (!await confirm('恢复上次修改前的源码？','仅替换该插件的入口文件，保留配置和辅助文件。','恢复')) return {canceled:true};
             return plugins.restore(r.id);
@@ -34,7 +43,7 @@ function createStudioService({host,manager,assistant,assets,icons,backups,dialog
             if (r.id) {
                 const p=await plugins.preview(r.id);
                 if (p.digest!==r.digest) throw Error('源码已变化，请重新预览。');
-                if (!await confirm('将“'+p.name+'”的入口源码发给所选模型？','请先检查代码中不含密钥或隐私信息。只发送入口源码和修改要求。原生插件可能拥有系统权限。启用自动修复时最多再请求一次。','发送并修改')) return {canceled:true};
+                if (!await confirm('将“'+p.name+'”的入口源码发给所选模型？','请先检查代码中不含密钥或隐私信息。发送所选草稿或入口源码、最近的修改要求和已配置的依赖名称及版本。原生插件可能拥有系统权限。启用自动修复时最多再请求一次。','发送并修改')) return {canceled:true};
             }
             return plugins.generate(r);
         }
@@ -133,6 +142,6 @@ function createStudioService({host,manager,assistant,assets,icons,backups,dialog
             return flows.execute({flow,rows,host,assets,manager:manager(),assistant:model,request:{...r,paths:files},parent,signal,progress});
         });
     }
-    return {handle,cancelCheck:plugins.stop,stop:()=>{if (activeAI) assistant.stop();},close:()=>{triggers.close();plugins.stop();plugins.clear();}};
+    return {handle,cancelCheck:plugins.stop,stop:()=>{if (activeAI) assistant.stop();},close:()=>{triggers.close();environments.stop();plugins.stop();plugins.clear();}};
 }
 module.exports={createStudioService};

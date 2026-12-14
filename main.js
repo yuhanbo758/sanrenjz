@@ -128,6 +128,8 @@ let superPanelChildWindows = new Set();
 const openCodeRuntime = new OpenCodeRuntime({ runtimeDirectory: path.join(app.getPath('userData'), 'opencode-runtime'),
     password: require('crypto').randomBytes(24).toString('hex') });
 const hostModules = app.isPackaged ? path.join(process.resourcesPath, 'app') : path.join(__dirname, 'app');
+process.env.SANRENJZ_ENV_ROOT = path.join(app.getPath('userData'), 'plugin-environments');
+process.env.SANRENJZ_HOST_MODULES = hostModules;
 const { createAssistant, shared } = require(path.join(hostModules, 'assistant.js'));
 const { runImages, planImages } = require(path.join(hostModules, 'image-workflow.js'));
 const assistant = createAssistant({

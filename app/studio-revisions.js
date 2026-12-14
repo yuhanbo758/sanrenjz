@@ -58,6 +58,31 @@ function createRevisions({host,manager,backups}) {
             manager().pluginWindows.has(name)||manager().pluginProcesses.has(name))
             throw Error('请先关闭正在运行的插件。');
     }
+    function load(id) {
+        const file=record(id);
+        if (!fs.existsSync(file)) return {versions:[]};
+        const stat=fs.lstatSync(file);
+        if (!stat.isFile()||stat.size>64000000) throw Error('备份不可用。');
+        const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+        // 兼容最初的单步撤销文件。只有下一次成功更新才升级格式。
+        const versions=saved.versions??[{key:saved.before,raw:saved.raw,time:stat.mtimeMs}];
+        if (saved.id!==id||!Array.isArray(versions)||!versions.length||versions.length>20||
+            versions.some(v=>typeof v.raw!=='string'||hash(v.raw)!==v.key||!Number.isFinite(v.time)))
+            throw Error('备份校验失败，已保留原记录。');
+        return {versions,after:saved.after};
+    }
+    async function history(id,key) {
+        const p=await read(id);
+        const {versions}=load(id);
+        const result={digest:p.digest,versions:versions.map(({key,time,raw})=>({key,time,size:Buffer.byteLength(raw)}))};
+        if (key) {
+            const v=versions.find(v=>v.key===key);
+            if (!v) throw Error('此版本已失效，请刷新。');
+            result.source=p.kind==='tools'?embedded(v.raw).source:v.raw;
+            result.current=p.source;
+        }
+        return result;
+    }
     async function replace(id,digest,source,undo=false) {
         if (locks.has(id)) throw Error('该插件正在更新。');
         locks.add(id);
@@ -75,25 +100,33 @@ function createRevisions({host,manager,backups}) {
             const staged=path.join(path.dirname(current.file),'.studio-'+randomUUID()+'.tmp');
             try {
                 fs.writeFileSync(staged,next,{flag:'wx',mode:current.mode});
-                fs.writeFileSync(temp,JSON.stringify({id,after:hash(next),before:current.digest,raw:current.raw}),{flag:'wx',mode:0o600});
+                const {versions}=load(id);
+                const previous={key:current.digest,time:Date.now(),raw:current.raw};
+                const saved=[previous,...versions.filter(v=>v.key!==current.digest)].slice(0,20);
+                fs.writeFileSync(temp,JSON.stringify({id,after:hash(next),versions:saved}),{flag:'wx',mode:0o600});
                 // 同目录原子替换。只写入口，不触碰用户配置、清单、其他文件及 .runtime。
                 if (hash(fs.readFileSync(current.file))!==digest) throw Error('源码已改变。');
+                const old=fs.existsSync(backup)?fs.readFileSync(backup):null;
                 fs.renameSync(temp,backup);
-                fs.renameSync(staged,current.file);
+                try { fs.renameSync(staged,current.file); }
+                catch(e) {
+                    if (!old) fs.unlinkSync(backup);
+                    else {fs.writeFileSync(temp,old,{flag:'wx',mode:0o600});fs.renameSync(temp,backup);}
+                    throw e;
+                }
             } finally {
                 for (const f of [temp,staged]) if (fs.existsSync(f)) fs.unlinkSync(f);
             }
-            return {id,folder:path.dirname(current.file),updated:true};
+            return {id,folder:path.dirname(current.file),updated:true,digest:hash(next)};
         } finally {locks.delete(id);}
     }
-    async function restore(id) {
-        const backup=record(id);
-        if (!fs.lstatSync(backup).isFile()) throw Error('备份不可用。');
-        const saved=JSON.parse(fs.readFileSync(backup,'utf8'));
-        if (saved.id!==id||hash(saved.raw)!==saved.before) throw Error('备份校验失败。');
-        return replace(id,saved.after,saved.raw,true);
+    async function restore(id,key,digest) {
+        const {versions,after}=load(id);
+        const v=key?versions.find(v=>v.key===key):versions[0];
+        if (!v) throw Error('备份不可用。');
+        return replace(id,key?digest:after,v.raw,true);
     }
-    return {list,read,replace,restore};
+    return {list,read,replace,restore,history};
 }
 
 // 既有原生页面只接受唯一定位的局部替换，不能由模型指定文件名或重建整套插件。

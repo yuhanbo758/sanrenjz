@@ -6,8 +6,11 @@ const {execFile} = require('child_process');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const win = process.platform==='win32';
 const suffix = win?'.exe':'';
-const file = path.join(__dirname,'main.rs');
+const programDir=process.argv.find(s=>s.startsWith('--sjz-rust-dir='))?.slice('--sjz-rust-dir='.length)||__dirname;
+const file = path.join(programDir,'main.rs');
+const modules=process.env.SANRENJZ_HOST_MODULES;
 function compiler() {
+    if (modules) return require(path.join(modules,'studio-environments.js')).rustTools().rustc;
     const dirs = [...(process.env.PATH||'').split(path.delimiter),path.join(require('os').homedir(),'.cargo','bin')];
     const tool = dirs.filter(d=>path.isAbsolute(d)).map(d=>path.join(d,'rustc'+suffix)).find(p=>fs.existsSync(p));
     if (!tool) throw Error('未发现 rustc，请先配置 Rust 工具链并重启三人聚智。');
@@ -21,12 +24,26 @@ function invoke(cmd,args,input,signal,here,strict=false) {
         child.stdin?.end(input);
     });
 }
-async function run(source,input,signal,progress,here=__dirname,strict=false) {
+async function run(source,input,signal,progress,here=programDir,strict=false) {
     const file = path.join(here,'main.rs');
     const cache = path.join(here,'.runtime');
     const exe = path.join(cache,'program'+suffix);
     const receipt = path.join(cache,'build.json');
     if (!fs.lstatSync(file).isFile() || fs.readFileSync(file,'utf8')!==source) throw Error('源码已变化，请重新打开并检查。');
+    const root=process.env.SANRENJZ_ENV_ROOT;
+    if (root && modules) {
+        const deps=require(path.join(modules,'plugin-dependencies.js'));
+        const id='tools:'+path.basename(here);
+        if (deps.current(root,id)) {
+            progress('正在使用此插件的 Cargo 依赖离线编译…');
+            const built=await deps.buildRust(root,id,source,signal);
+            try {
+                signal.throwIfAborted();
+                progress('正在运行…');
+                return await invoke(built,[],input,signal,here,strict);
+            } finally {fs.rmSync(path.dirname(built),{recursive:true,force:true,maxRetries:3});}
+        }
+    }
     if (!fs.existsSync(cache)) fs.mkdirSync(cache);
     if (!fs.lstatSync(cache).isDirectory()) throw Error('缓存目录不可用。');
     for (const p of [exe,receipt]) if (fs.existsSync(p) && !fs.lstatSync(p).isFile()) throw Error('缓存路径异常。');

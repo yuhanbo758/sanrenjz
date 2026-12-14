@@ -18,7 +18,7 @@ function command(file,args,{cwd,env,signal},input) {
 }
 
 // 只执行解析器或编译器，绝不为了自动检查而运行生成的本机程序。
-async function checkSource(kind,source,{assets,host,signal}) {
+async function checkSource(kind,source,{assets,host,signal,id}) {
     if (kind==='tools'||kind==='page') {
         const scripts=[...source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
         if (scripts.length!==(source.match(/<script\b/gi)||[]).length) return {error:'script 标签未闭合'};
@@ -37,10 +37,19 @@ async function checkSource(kind,source,{assets,host,signal}) {
     try {
         if (kind==='python') {
             if (!host.environment) return {skipped:true,label:'未配置解释器，未检查 Python 语法'};
-            const runtime=await host.environment.resolve();
+            const runtime=await ((id&&host.python?.resolveRuntime)?host.python.resolveRuntime(id):host.environment.resolve());
             const script="import sys\ntry: compile(sys.stdin.buffer.read(), 'main.py', 'exec')\nexcept SyntaxError as e: print(e.lineno, e.msg); sys.exit(1)";
             const result=await command(runtime.executable,['-I','-S','-X','utf8','-c',script],{cwd,env:runtime.env,signal},source);
             return result.failed?{error:'Python 语法错误 '+result.stdout.trim().slice(0,160)}:{ok:true,label:'Python 语法检查通过'};
+        }
+        if (id && process.env.SANRENJZ_ENV_ROOT) {
+            try {
+                if (await require('./plugin-dependencies').buildRust(process.env.SANRENJZ_ENV_ROOT,id,source,signal,true))
+                    return {ok:true,label:'Cargo 离线编译和链接通过'};
+            } catch(e) {
+                if (signal?.aborted) throw e;
+                return {error:'独立依赖编译失败。'+e.message.slice(0,180)};
+            }
         }
         const compiler=require(path.join(assets,'rust','preload.js')).compiler();
         const result=await command(compiler,['--edition=2021','--error-format=json','--crate-name','studio_check','-','-o',path.join(cwd,'check'+(process.platform==='win32'?'.exe':''))],{cwd,signal},source);

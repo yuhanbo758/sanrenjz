@@ -427,6 +427,7 @@
         const p = cachedPlugins?.find(p => p.id === card.dataset.pluginId);
         if (!p) return;
         if (event.target.closest('.rust-run')) return window.runUnifiedPlugin(p);
+        if (event.target.closest('.studio-deps')) return window.studio.dependencies(p.id);
         if (event.target.closest('.studio-edit')) return window.studio.edit(p.id);
         if (p.engine !== 'python') return;
         if (event.target.closest('.py-run')) window.runUnifiedPlugin(p);

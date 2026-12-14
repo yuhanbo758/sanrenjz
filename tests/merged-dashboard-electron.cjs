@@ -174,7 +174,7 @@ require('../main');
     const studioRequest = ipcMain._invokeHandlers.get('studio:request');
     ipcMain.removeHandler('studio:request');
     ipcMain.handle('studio:request', (event,op,data)=>{
-        if (event.sender===previewSender && ['status','preview','draft-list','draft-read'].includes(op)) {
+        if (event.sender===previewSender && ['status','preview','draft-list','draft-read','draft-history','draft-env-status'].includes(op)) {
             return run("require('electron').ipcRenderer.invoke('studio:request',"+JSON.stringify(op)+","+JSON.stringify(data)+")");
         }
         if (op==='status' && !process.env.SJZ_DESK_PREVIEW) return {version:'test',source:'隔离',models:[]};
@@ -233,8 +233,13 @@ require('../main');
         assert.equal(await run("document.getElementById('studio-status').textContent"),'');
     }
     await sendMode('tools');
+    assert(await run("!document.getElementById('studio-round').hidden"));
+    await ui('input',"value='保留原功能，继续调整布局'");
+    await ui('send');
+    await until(()=>run("document.getElementById('studio-round').textContent.includes('第 2 稿')"),'连续开发第二稿');
     assert.equal(fs.readdirSync(tools).length,4);
     await install();
+    await until(()=>run("document.getElementById('studio-mode').value==='edit' && document.getElementById('studio-target').value.startsWith('tools:studio-')"),'安装后继续修改当前插件');
     await run("document.querySelector('#studio-history article:last-child button').click();true");
     await until(()=>manager.pluginWindows.get('摄氏转华氏')?.webContents.mainFrame.frames.length,'工具子窗口');
     const frame=manager.pluginWindows.get('摄氏转华氏').webContents.mainFrame.frames[0];
@@ -256,6 +261,28 @@ require('../main');
         await run("document.querySelector('#rust-import [value=save]').click();true");
         await until(()=>run("!!document.querySelector('.plugin-card[data-engine=rust]')"),'Rust 菜单');
         assert(!manager.pluginWindows.has('Rust 测试'));
+        await run("document.getElementById('rust-environment').click();true");
+        await until(()=>run("document.querySelector('#studio-management h3')?.textContent.includes('rustc')"),'检测 Rust 工具链');
+        await run("document.querySelector('#studio-management header button').click();true");
+        await delay(100);
+        await run("document.querySelector('.plugin-card[data-engine=rust] .studio-deps').click();true");
+        await until(()=>run("!!document.querySelector('#studio-management textarea')"),'Rust 独立依赖');
+        await run("document.querySelector('#studio-management textarea').value='--bad';document.querySelector('#studio-management footer button').click();true");
+        await until(()=>run("document.querySelector('#studio-management [role=status]').textContent.includes('格式错误')"),'拒绝异常依赖');
+        await run("document.querySelector('#studio-management header button').click();true");
+        if (process.env.SJZ_CARGO_LIVE==='1') {
+            // 显式联网回归，仅在临时目录下载指定的测试依赖。
+            dialog.showMessageBox=async()=>({response:1});
+            await delay(100);
+            await run("document.querySelector('.plugin-card[data-engine=rust] .studio-deps').click();true");
+            await until(()=>run("!!document.querySelector('#studio-management textarea')"),'打开依赖清单');
+            await run("document.querySelector('#studio-management textarea').value='itoa=1.0.15';document.querySelector('#studio-management footer button').click();true");
+            for (let n=0;n<100&&await run("document.querySelector('#studio-management header button').disabled");n++) await delay(300);
+            assert.match(await run("document.querySelector('#studio-management [role=status]').textContent"),/已更新/);
+            const program=path.join(tools,fs.readdirSync(tools).find(n=>n.startsWith('studio-')&&fs.existsSync(path.join(tools,n,'main.rs'))),'main.rs');
+            fs.writeFileSync(program,'fn main(){ println!("rust-test-{}", itoa::Buffer::new().format(63)); }');
+            await run("document.querySelector('#studio-management header button').click();true");
+        }
         await run("document.querySelector('.plugin-card[data-engine=rust]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));true");
         await until(()=>manager.pluginWindows.has('Rust 测试'),'Rust 窗口');
         const rust=manager.pluginWindows.get('Rust 测试').webContents;
@@ -274,6 +301,13 @@ require('../main');
         await until(()=>run("!!document.querySelector('#studio-history article:last-child button')"),'编辑草稿');
         await run("document.querySelector('#studio-history article:last-child button').click();true");
         await until(()=>run("!document.getElementById('studio-undo').disabled && document.getElementById('studio-existing-source').textContent.includes('new-version')"),'应用修改');
+        await ui('versions');
+        await until(()=>run("document.querySelectorAll('#studio-management mark').length===2"),'历史对比');
+        assert(await run("document.querySelector('#studio-management mark').textContent.includes('rust-test')"));
+        await run("document.querySelector('#studio-management footer button').click();true");
+        await until(()=>run("!document.getElementById('studio-management').open && document.getElementById('studio-existing-source').textContent.includes('rust-test')"),'恢复所选版本');
+        await ui('undo');
+        await until(()=>run("document.getElementById('studio-existing-source').textContent.includes('new-version') && !document.getElementById('studio-undo').disabled"),'恢复后可撤销');
         await ui('undo');
         await until(()=>run("document.getElementById('studio-existing-source').textContent.includes('rust-test') && !document.getElementById('studio-send').disabled"),'恢复旧版');
         await ui('chat-tab');
@@ -309,6 +343,11 @@ require('../main');
             await previewSender.executeJavaScript("document.querySelector('.plugin-card[data-engine=rust] .studio-edit').click();true");
             await delay(500);
             fs.writeFileSync(path.join(project,'dist/studio-edit.png'),(await preview.webContents.capturePage()).toPNG());
+            await previewSender.executeJavaScript("document.getElementById('studio-versions').click();true");
+            await until(()=>previewSender.executeJavaScript("!!document.querySelector('#studio-management mark')"),'历史预览');
+            await delay(240);
+            fs.writeFileSync(path.join(project,'dist/studio-versions.png'),(await preview.webContents.capturePage()).toPNG());
+            await previewSender.executeJavaScript("document.getElementById('studio-management').close();true");
         }
         preview.webContents.send('studio:files',[image,image2]);
         await delay(400);
