@@ -31,12 +31,26 @@
     document.querySelectorAll('.engine-tab').forEach(button => button.onclick = () => {
         currentEngine = button.dataset.engine;
         const market = currentEngine === 'market';
-        document.getElementById('plugins-container').hidden = market;
+        const dashboard = currentEngine === 'dashboard';
+        const studio = currentEngine === 'studio';
+        document.getElementById('studio').hidden = !studio;
+        document.getElementById('plugins-container').hidden = market || dashboard || studio;
+        document.getElementById('dashboard').hidden = !dashboard;
         document.getElementById('market-view').hidden = !market;
         document.querySelectorAll('.engine-tab').forEach(tab => { const active = tab === button; tab.classList.toggle('active', active); tab.setAttribute('aria-pressed', String(active)); });
         document.getElementById('python-quick-settings').hidden = currentEngine !== 'python';
         document.getElementById('engine-status').textContent = currentEngine === 'python' ? '双击或点击运行；解释器在设置中选择' : '双击打开工具';
         document.getElementById('search-box').placeholder = currentEngine === 'python' ? '搜索 py程序…' : '搜索效率工具…';
+        if (studio) {
+            document.getElementById('engine-status').textContent = '';
+            document.getElementById('search-box').placeholder = '搜索效率工具…';
+            window.studio.open();
+        }
+        if (dashboard) {
+            document.getElementById('engine-status').textContent = '单击打开 · 拖动收藏排序';
+            document.getElementById('search-box').placeholder = '搜索工作台…';
+            window.openDashboard();
+        }
         if (market) {
             document.getElementById('engine-status').textContent = '';
             document.getElementById('search-box').placeholder = '搜索插件市场…';
@@ -385,6 +399,7 @@
                 showLogs(p.id).catch(errorMessage);
                 result = await call('unified:run', p.id, { installDependencies: true });
             }
+            searchLibrary.record(p.searchKey);
             await refresh(); return result;
         } catch (error) { if (['PYTHON_UNCONFIGURED', 'PYTHON_INVALID'].includes(error.code)) openPythonSettings(); errorMessage(error); }
     };

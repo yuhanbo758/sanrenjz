@@ -49,7 +49,7 @@ const { OpenCodeRuntime } = require(app.isPackaged
 const { initializePluginStore, normalizePluginIdentity, syncBundledPluginRuntime } = require(app.isPackaged
     ? path.join(process.resourcesPath, 'app', 'plugin_store.js')
     : './app/plugin_store');
-const { detectTextContextTypes } = require(app.isPackaged
+const { detectTextContextTypes, sceneFor, calculateText, compactJson } = require(app.isPackaged
     ? path.join(process.resourcesPath, 'app', 'super_panel_context.js')
     : './app/super_panel_context');
 const { hookOutputSource } = require(app.isPackaged
@@ -125,7 +125,23 @@ const pluginPinnedMap = new Map();
 let lastActiveWindow = null; // 记录最后活动的窗口句柄
 let isSuperPanelFocusListenerRegistered = false;
 let superPanelChildWindows = new Set();
-const openCodeRuntime = new OpenCodeRuntime({ runtimeDirectory: path.join(app.getPath('userData'), 'opencode-runtime') });
+const openCodeRuntime = new OpenCodeRuntime({ runtimeDirectory: path.join(app.getPath('userData'), 'opencode-runtime'),
+    password: require('crypto').randomBytes(24).toString('hex') });
+const hostModules = app.isPackaged ? path.join(process.resourcesPath, 'app') : path.join(__dirname, 'app');
+const { createAssistant, shared } = require(path.join(hostModules, 'assistant.js'));
+const { runImages, planImages } = require(path.join(hostModules, 'image-workflow.js'));
+const assistant = createAssistant({
+    root: path.join(app.getPath('userData'), 'assistant'), native: openCodeRuntime,
+    getConfig: () => pluginManager.getPluginStorageItem(shared, 'runtime-config'),
+    getSecret: id => readPluginSecrets(shared)['provider:' + id]
+});
+let activeWorkflow, studioService;
+async function exclusiveWorkflow(action) {
+    if (activeWorkflow) throw new Error('已有工作流在运行');
+    activeWorkflow = new AbortController();
+    try { return await action(activeWorkflow.signal); }
+    finally { activeWorkflow = null; }
+}
 
 const SHOP_BASE_URL = process.env.SANRENJZ_TOOLS_SHOP_BASE_URL || 'https://shop.sanrenjz.com';
 const SHOP_MEMBER_CENTER_URL = `${SHOP_BASE_URL}/member-center`;
@@ -155,7 +171,9 @@ function trackSuperPanelChildWindow(windowInstance) {
     windowInstance.on('close', cleanup);
 }
 
+const fileTransfers = new WeakSet();
 function hasActiveSuperPanelChildWindow() {
+    if (fileTransfers.has(superPanelWindow)) return true;
     let hasActive = false;
     for (const win of superPanelChildWindows) {
         if (win && !win.isDestroyed()) {
@@ -1601,7 +1619,7 @@ function createSearchWindow() {
     createdSearchWindow.on('blur', () => {
         if (searchWindow === createdSearchWindow && !createdSearchWindow.isDestroyed() &&
             (process.platform !== 'darwin' || createdSearchWindow.isVisible()) &&
-            !searchPluginLaunchHandoffs.has(createdSearchWindow) && !isPinned && !macTextInsertion?.isInserting) {
+            !searchPluginLaunchHandoffs.has(createdSearchWindow) && !fileTransfers.has(createdSearchWindow) && !isPinned && !macTextInsertion?.isInserting) {
             console.log('搜索窗口失去焦点，自动关闭');
             restoreFocusToLastActiveWindow();
             createdSearchWindow.close();
@@ -2227,10 +2245,104 @@ ipcMain.handle('get-plugin-management-list', async () => {
 });
 
 // 隐藏只影响主界面卡片；搜索、超级面板和管理列表继续使用完整插件目录。
+const { handleFiles, checkFiles } = require(app.isPackaged ? path.join(process.resourcesPath, 'app', 'file-actions.js') : './app/file-actions');
+ipcMain.handle('host:files', async (event, paths, action) => {
+    const host = [mainWindow, searchWindow, superPanelWindow].find(win =>
+        win && !win.isDestroyed() && win.webContents === event.sender);
+    if (!host || event.senderFrame !== host.webContents.mainFrame || !event.senderFrame.url.startsWith('file:')) {
+        return { success: false, error: '仅支持在宿主窗口中处理文件。' };
+    }
+    const page = host === mainWindow ? 'index.html' : host === searchWindow ? 'search-window.html' : 'super-panel.html';
+    if (event.senderFrame.url.split(/[?#]/)[0] !== require('url').pathToFileURL(path.join(__dirname, page)).href) {
+        return { success: false, error: '请回到宿主页面后重试。' };
+    }
+    if (action === undefined) {
+        const result = await handleFiles(pluginManager, paths);
+        if (!result.success) return result;
+        for (const item of mergedHost.python.fileHandlers(paths)) {
+            result.choices.push({ id:item.id, name:item.name, label:'用 Python 程序处理' });
+        }
+        if (result.choices.some(c=>c.id==='image-resizer') && paths.every(p=>/\.(png|jpe?g|webp|bmp)$/i.test(p))) {
+            result.choices.unshift({id:'image-workflow',name:'AI 与工作流',label:'批量缩放、转换与编号'});
+        }
+        return result;
+    }
+    // 插件窗口会抢先获得焦点，交接期间保留原窗口以便接收失败反馈。
+    if (fileTransfers.has(host)) return { success: false, error: '请等待上一批文件处理完成。' };
+    fileTransfers.add(host);
+    try {
+        if (action === 'image-workflow') {
+            const files = await checkFiles(paths);
+            if (!mainWindow || mainWindow.isDestroyed()) throw new Error('请打开主窗口后重试。');
+            mainWindow.show();
+            mainWindow.focus();
+            mainWindow.webContents.send('studio:files',files);
+            return {success:true};
+        }
+        if (typeof action === 'string' && action.startsWith('python:')) {
+            const files = await checkFiles(paths);
+            const program = mergedHost.python.fileHandlers(files).find(p=>p.id===action);
+            if (!program) throw new Error('程序已移除或文件类型不匹配。');
+            const prompt = async (message,detail,button) => (await dialog.showMessageBox(host,{
+                type:'question',message,detail,buttons:['取消',button],defaultId:0,cancelId:0
+            })).response===1;
+            if (!await prompt('将原文件交给“'+program.name+'”？',action+'\n程序将收到 '+files.length+' 个文件路径，可读取或修改原件。只运行你信任的程序。','确认运行')) return {success:false,error:'已取消运行'};
+            let result = await mergedHost.python.runWithFiles(action,files);
+            if (result.requiresDependencies) {
+                if (!await prompt('在当前解释器安装依赖后运行？',result.executable+'\n'+result.packages.join('\n'),'安装并运行')) return {success:false,error:'未安装依赖'};
+                result = await mergedHost.python.runWithFiles(action,files,true);
+            }
+            return {...result,searchKey:searchTools.entryKey([action])};
+        }
+        const result = await handleFiles(pluginManager, paths, action);
+        if (!result.success && !host.isDestroyed() && host.isVisible()) host.focus();
+        return result;
+    } catch (error) { return {success:false,error:error.message}; }
+    finally { fileTransfers.delete(host); }
+});
+
+ipcMain.handle('studio:request', async (event, op, request = {}) => {
+    const sender = event.sender;
+    if (!mainWindow || mainWindow.isDestroyed() || sender !== mainWindow.webContents || event.senderFrame !== sender.mainFrame ||
+        event.senderFrame.url !== require('url').pathToFileURL(path.join(__dirname,'index.html')).href) return {error:'仅限应用主界面使用。'};
+    const progress = value => { if (!sender.isDestroyed()) sender.send('studio:progress',op,value); };
+    try {
+        if (op === 'stop-workflow') { activeWorkflow?.abort(); studioService?.stop(); return {}; }
+        if (/^(draft|flow)-/.test(op)) {
+            studioService ||= require(path.join(hostModules,'studio-service.js')).createStudioService({
+                host:mergedHost,manager:()=>pluginManager,assistant,dialog,window:()=>mainWindow,
+                assets:path.join(__dirname,'assets'),icons:path.join(app.isPackaged?process.resourcesPath:__dirname,'build'),
+                notify:jobs=>sendRendererEvent('studio:jobs',jobs),exclusive:exclusiveWorkflow
+            });
+            return await studioService.handle(op,request,progress);
+        }
+        if (op === 'preview') return {rows:planImages(request.settings,await checkFiles(request.paths))};
+        if (op === 'run') {
+            return await exclusiveWorkflow(async signal=>{
+                planImages(request.settings,await checkFiles(request.paths));
+                const choice = await dialog.showOpenDialog(mainWindow,{title:'选择保存位置，将在其中新建独立文件夹',properties:['openDirectory','createDirectory']});
+                if (choice.canceled) return {canceled:true};
+                return await runImages(pluginManager,request.paths,request.settings,choice.filePaths[0],signal,progress);
+            });
+        }
+        if (op === 'install') {
+            const label = request.engine==='codex' ? 'Codex CLI' : 'OpenCode CLI';
+            const choice = await dialog.showMessageBox(mainWindow,{type:'question',message:'下载并安装 '+label+'？',
+                detail:'从 npm 官方注册表下载固定版本并校验。仅安装到本应用专用目录，不修改全局 PATH。',buttons:['取消','安装'],defaultId:0,cancelId:0});
+            if (choice.response!==1) return {canceled:true};
+        }
+        return await assistant.handle(op,request,progress);
+    } catch (error) { return {error:error.message}; }
+});
+
 const searchTools = require(app.isPackaged ? path.join(process.resourcesPath, 'app', 'search_utils.js') : './app/search_utils');
 ipcMain.handle('get-main-plugin-list', async () => {
     const entries = mergedHost ? await mergedHost.list(false) : [];
-    return entries.map(item => ({ ...item, cardKeywords: searchTools.cardSearchText(item) }));
+    return entries.map(item => ({ ...item, cardKeywords: searchTools.cardSearchText(item),
+        searchKey: searchTools.entryKey([item.id]),
+        isRunning: item.engine === 'python' ? item.isRunning :
+            Boolean(pluginManager.pluginWindows?.get(item.name) && !pluginManager.pluginWindows.get(item.name).isDestroyed()
+                || pluginManager.pluginProcesses?.has(item.name)) }));
 });
 
 ipcMain.handle('set-plugin-preference', async (_event, pluginName, key, value) => {
@@ -3643,28 +3755,34 @@ function normalizeSuperPanelContext(input) {
     };
 }
 
-function detectSuperPanelContextTypes(context) {
+async function detectSuperPanelContextTypes(context) {
     const text = context.text.trim();
     const types = new Set(detectTextContextTypes(text, context.hasImage));
     try {
-        const cleanPath = normalizeClipboardPath(text);
-        if (cleanPath && path.isAbsolute(cleanPath) && fs.existsSync(cleanPath)) {
-            const stat = fs.statSync(cleanPath);
-            types.add(stat.isDirectory() ? 'directory' : 'file');
-            if (stat.isFile() && isImageFilePath(cleanPath)) types.add('image');
+        const paths = text.split(/\r?\n/, 101).map(normalizeClipboardPath);
+        if (paths.length === 1 && paths[0] && path.isAbsolute(paths[0]) && !/^[\\/]{2}/.test(paths[0])
+            && (await fs.promises.lstat(paths[0])).isDirectory()) {
+            types.add('directory');
+        } else if (paths[0] && path.isAbsolute(paths[0])) {
+            const files = await checkFiles(paths);
+            types.add('file');
+            if (files.every(isImageFilePath)) types.add('image');
+            if (files.every(file => /\.pdf$/i.test(file))) types.add('pdf');
+            if (files.length === 1 && /\.(csv|tsv|json)$/i.test(files[0])) types.add('table');
         }
     } catch (_) { }
     return Array.from(types);
 }
 
-function rankSuperPanelActions(actionList, context) {
-    const detectedTypes = detectSuperPanelContextTypes(context);
+async function rankSuperPanelActions(actionList, context) {
+    const detectedTypes = await detectSuperPanelContextTypes(context);
     const typeSet = new Set(detectedTypes);
     const text = context.text.trim();
     const scoreKeywords = (action) => `${action.title || ''} ${action.description || ''} ${action.category || ''}`.toLowerCase();
 
     return actionList.map((action, originalIndex) => {
         const words = scoreKeywords(action);
+        const scene = sceneFor(detectedTypes, action);
         let score = Math.max(0, 40 - Number(action.priority || 10));
         const feature = action.feature || {};
         score += calculateMatchScore(text, feature);
@@ -3690,8 +3808,10 @@ function rankSuperPanelActions(actionList, context) {
         else if (typeSet.has('url')) group = '链接处理';
         else if (typeSet.has('file') || typeSet.has('directory')) group = '文件处理';
         else if (typeSet.has('text')) group = '文本处理';
-        return { ...action, contextTypes: detectedTypes, matchScore: score, group, __originalIndex: originalIndex };
-    }).sort((a, b) => b.matchScore - a.matchScore || a.__originalIndex - b.__originalIndex)
+        return { ...action, contextTypes: detectedTypes, matchScore: score, group, scene: scene.label,
+            recommended: scene.recommended, __originalIndex: originalIndex };
+    }).sort((a, b) => Number(b.recommended) - Number(a.recommended)
+        || b.matchScore - a.matchScore || a.__originalIndex - b.__originalIndex)
         .map(({ __originalIndex, ...action }) => action);
 }
 
@@ -4681,8 +4801,8 @@ ipcMain.handle('plugin-secret-remove', (event, pluginName, key) => {
     return { success: true, encryptionAvailable };
 });
 
-ipcMain.handle('ai-opencode-list-models', async () => openCodeRuntime.listModels());
-ipcMain.handle('ai-opencode-complete', async (event, request) => openCodeRuntime.complete(request));
+ipcMain.handle('ai-opencode-list-models', async () => { await assistant.ensureNative(); return openCodeRuntime.listModels(); });
+ipcMain.handle('ai-opencode-complete', async (event, request) => { await assistant.ensureNative(); return openCodeRuntime.complete(request); });
 ipcMain.handle('ai-opencode-cancel', (event, requestId) => openCodeRuntime.cancel(requestId));
 
 // 获取插件数据存储目录
@@ -4972,6 +5092,9 @@ app.on('before-quit', event => {
     // 停止鼠标监控
     stopMouseMonitor();
     closeTextSnippetWatchers();
+    studioService?.close();
+    assistant.stop();
+    activeWorkflow?.abort();
     openCodeRuntime.stop();
 
     // 停止所有插件
@@ -5518,6 +5641,13 @@ async function executeCustomAction(action, clipboardText) {
 async function executeDynamicAction(action, clipboardText) {
     try {
         switch (action.action || action.command) {
+            case 'calculate':
+            case 'compact-json': {
+                const value = (action.action || action.command) === 'calculate' ? calculateText(clipboardText) : compactJson(clipboardText);
+                if (value === null) return { success: false, error: '内容无效，未修改剪贴板。' };
+                require('electron').clipboard.writeText(value);
+                break;
+            }
             case 'search-web':
                 const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(clipboardText)}`;
                 require('electron').shell.openExternal(searchUrl);
@@ -5576,7 +5706,7 @@ async function executeDynamicAction(action, clipboardText) {
                 break;
             }
             default:
-                console.log('未知的动态功能:', action.action);
+                return { success: false, error: '此操作暂不可用。' };
         }
         return { success: true };
     } catch (error) {
@@ -5715,8 +5845,8 @@ async function getDynamicSuperPanelActions(clipboardText) {
 
     try {
         const cleanPath = normalizeClipboardPath(text);
-        if (cleanPath && path.isAbsolute(cleanPath) && fs.existsSync(cleanPath)) {
-            const stat = fs.statSync(cleanPath);
+        if (cleanPath && path.isAbsolute(cleanPath) && !/^[\\/]{2}|[\r\n]/.test(cleanPath)) {
+            const stat = await fs.promises.lstat(cleanPath);
             if (stat.isDirectory()) {
                 dynamicActions.push({
                     id: 'open-terminal-dir-' + Date.now(),
@@ -5822,11 +5952,18 @@ async function getDynamicSuperPanelActions(clipboardText) {
     }
 
     // 数字检测（计算器）
-    if (text.match(/^[\d\+\-\*\/\.\(\)\s]+$/)) {
+    if (compactJson(text) !== null) {
+        dynamicActions.push({
+            id: 'compact-json', title: '复制紧凑 JSON', description: '移除字符串外的空白，复制到剪贴板',
+            icon: '{}', type: 'dynamic', category: 'JSON', command: 'compact-json', priority: 1
+        });
+    }
+    const calculated = calculateText(text);
+    if (calculated !== null) {
         dynamicActions.push({
             id: 'calculate-' + Date.now(),
-            title: '计算式',
-            description: `计算 ${text}`,
+            title: '复制 ' + calculated,
+            description: '计算结果为 ' + calculated + '，点击复制',
             icon: '🧮',
             type: 'dynamic',
             category: '计算工具',

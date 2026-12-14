@@ -550,13 +550,20 @@ class PluginManager {
                 nodeIntegration: true,
                 contextIsolation: false,
                 enableRemoteModule: true,
-                webSecurity: false,
+                webSecurity: pluginConfig.studioFrame === true,
                 webviewTag: pluginName === '网页浏览',
                 // 如果有preload脚本，加载它
                 preload: pluginConfig.preload ? path.join(pluginPath, pluginConfig.preload) : undefined
             },
             show: false
         });
+        if (pluginConfig.studioFrame === true) {
+            // 生成工具只允许固定的本地外壳和内嵌 srcdoc，阻止脚本把子页面导航到外站。
+            pluginWindow.webContents.on('will-frame-navigate', (event, details) => {
+                if (details.url !== 'about:srcdoc') event.preventDefault();
+            });
+            pluginWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+        }
         this._attachWindowLogs(pluginWindow, logContext);
         this._emitLog(logContext, 'system', '插件窗口已创建');
 

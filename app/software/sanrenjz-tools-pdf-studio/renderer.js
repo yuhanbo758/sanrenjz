@@ -21,6 +21,13 @@ async function addFiles(paths) {
   busy = false; render();
   setBar(errors.length ? errors.join('；').slice(0, 200) : `已添加 ${unique.length} 个文件`, errors.length ? 'err' : 'ok');
 }
+window.receiveHostFiles = async ({ action, paths }) => {
+  if (busy) return { error: 'PDF 工作台正在处理，请稍后再试。' };
+  await addFiles(paths);
+  const count = paths.filter(p => files.some(file => file.path === p)).length;
+  if (count === paths.length) $('.mode-btn[data-mode="' + action + '"]').click();
+  return { count };
+};
 function chooseFiles() { const paths = api.selectFiles({ multiple: true, filters: [{ name: 'PDF', extensions: ['pdf'] }] }); if (paths?.length) addFiles(paths); }
 $('#dropZone').onclick = chooseFiles;
 $('#addBtn').onclick = chooseFiles;

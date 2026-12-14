@@ -1,6 +1,9 @@
 const fs = require('fs');
 const path = require('path');
-const { PDFDocument, degrees } = require('pdf-lib');
+// 安装态的插件目录独立于宿主，预加载进程不一定继承主进程的 NODE_PATH。
+const moduleRoots = [__dirname];
+if (process.resourcesPath) moduleRoots.push(path.join(process.resourcesPath, 'app.asar'));
+const { PDFDocument, degrees } = require(require.resolve('pdf-lib', { paths: moduleRoots }));
 
 function parsePages(expression, count) {
   const value = String(expression || '').trim().toLowerCase();

@@ -179,6 +179,14 @@ function selectEntry(index){
   else{zone.innerHTML='<div style="font-weight:600;color:var(--ink)">点击或拖入图片</div><div style="font-size:12px">支持 PNG / JPG / WEBP / BMP / GIF / ICO</div>';$('#infoName').textContent=$('#infoFmt').textContent=$('#infoSize').textContent='-';}
   $('#transformInfo').textContent=entry?`当前图片：旋转 ${entry.rotation}°${entry.flipH?' · 水平翻转':''}${entry.flipV?' · 垂直翻转':''}`:'当前图片：原方向';renderQueue();
 }
+window.receiveHostFiles = async ({ action, paths }) => {
+  if (busy) return { error: '正在导出图片，请稍后再试。' };
+  if (entries.length + paths.filter(p => !entries.some(e => e.path === p)).length > 100) return { error: '队列最多容纳 100 张图片，请先清理已有队列。' };
+  await addImages(paths);
+  const count = paths.filter(p => entries.some(e => e.path === p)).length;
+  if (count) focusToolSection(action);
+  return { count };
+};
 function loadImage(file){return addImages([file]);}
 $('#addBtn').onclick=()=>addImages(api.selectFiles({multiple:true,filters:[{name:'图片',extensions:['png','jpg','jpeg','webp','bmp','gif','ico']}]}));
 $('#dropZone').onclick=()=>$('#addBtn').click();$('#pasteBtn').onclick=addClipboardImage;
@@ -210,6 +218,15 @@ async function renderOutput(entry,format,width,height,quality){
   if(format==='ico'){const png=await canvasBytes(canvas,'image/png');return codecs.encodeIco(png,width,height);}
   return canvasBytes(canvas,format==='jpg'?'image/jpeg':'image/'+format,quality/100);
 }
+// 工作流逐张复用同一编码器，不改用户正在编辑的队列、方向和输出选项。
+window.renderWorkflowImage = async ({ source, width, format, quality }) => {
+  const image = await decodeImage(api.readFileDataUrl(source));
+  const height = Math.max(1, Math.round(width * image.naturalHeight / image.naturalWidth));
+  if (image.naturalWidth * image.naturalHeight > 40000000 || height > 16384 || width * height > 40000000) {
+    throw new Error('图片尺寸超限');
+  }
+  return renderOutput({ image, rotation:0, flipH:false, flipV:false }, format, width, height, quality);
+};
 async function processEntries(batch){
   if(busy||!entries.length){toast('请先选择图片');return;}
   const format=$('#outputFmt').value;const quality=Number($('#outputQuality').value);let folder='';

@@ -1,0 +1,31 @@
+#dashboard {padding:16px 26px 40px;color:#253953;font-size:14px}
+#dashboard header {display:flex;align-items:center;gap:16px;margin-bottom:18px}
+#dashboard h2 {font-size:21px;margin:0 auto 0 0;letter-spacing:.03em}
+#dashboard header label {font-size:13px;color:#49627e}
+#dashboard-default {vertical-align:middle;accent-color:#176cd1}
+#dashboard h3 {margin:21px 0 10px;font-size:15px}
+#dashboard button,.dashboard-star {cursor:pointer;color:#476283;border:0;border-radius:7px;background:none;padding:6px 9px;font:inherit}
+#dashboard-refresh {border:1px solid #d4e1ed!important;background:white!important}
+#dashboard button:hover,.dashboard-star:hover {background:#e5effc;color:#1759ae}
+#dashboard #dashboard-drop {display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px;width:100%;border:1px dashed #91b8e2;border-radius:13px;background:linear-gradient(108deg,#edf6ff,#f1f8f7);padding:17px 22px;text-align:left}
+#dashboard-drop strong {color:#1b4b80;font-size:15px}
+#dashboard-drop span {font-size:12px}
+#dashboard-drop b {grid-column:2;grid-row:1/3;padding:8px 16px;background:#195eb4;color:white;border-radius:7px;font-weight:500}
+.desk-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:10px}
+.desk-card {display:flex;align-items:center;gap:2px;background:white;border:1px solid #dfe7f0;border-radius:10px;padding:7px;min-width:0}
+.desk-card:hover {border-color:#acc9eb;box-shadow:0 3px 9px #193e7510}
+#dashboard .desk-card button {padding:6px;font-size:12px;white-space:nowrap}
+#dashboard .desk-open {flex:1;min-width:0;display:flex;align-items:center;text-align:left;gap:10px}
+.desk-open span:last-child {min-width:0}
+.desk-open strong,.desk-open small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desk-open strong {font-size:14px;color:#233652}
+.desk-open small {font-size:12px;margin-top:4px;color:#68809a}
+.desk-icon {display:grid;place-items:center;flex:none;width:34px;height:34px;color:#1559a8;background:#edf5fe;border-radius:9px;font-size:16px}
+.desk-icon img {max-width:100%;max-height:100%;pointer-events:none}
+#dashboard .dashboard-star,.dashboard-star {font-size:20px;line-height:1}
+.dashboard-star[aria-pressed=true],#dashboard .dashboard-star[aria-pressed=true] {color:#b87408}
+.desk-empty {display:block;padding:17px;border-radius:10px;background:#f2f6fb;color:#536c86;font-size:13px}
+#dashboard-editor {width:380px}
+#dashboard-editor h3 {margin-top:0}
+#dashboard-group {display:block;width:100%;box-sizing:border-box;padding:9px;border-radius:6px;border:1px solid #bccde1;margin-top:8px}
+#dashboard-editor button[type=submit] {background:#195eb4;color:white}

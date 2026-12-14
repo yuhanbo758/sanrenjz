@@ -390,14 +390,17 @@
                 transform: rotate(360deg);
             }
         }
+        .action-item.recommended {box-shadow:inset 0 -2px 0 #65ddc0}
+        .panel-subtitle {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     </style>
+    <link rel="stylesheet" href="assets/file-drop.css">
 </head>
 
 <body oncontextmenu="return false;">
     <div class="super-panel">
         <div class="panel-header">
             <div class="panel-title">超级面板</div>
-            <div class="panel-subtitle">插件快速访问</div>
+            <div class="panel-subtitle">拖入文件以处理</div>
             <div class="header-buttons">
                 <button class="header-btn add-btn" id="add-btn" onclick="openAddPluginDialog()" title="添加插件功能">
                     ➕
@@ -423,6 +426,8 @@
         </div>
     </div>
 
+    <script src="assets/search-library.js"></script>
+    <script src="assets/file-drop.js"></script>
     <script>
         const { ipcRenderer } = require('electron');
 
@@ -452,17 +457,33 @@
         }
 
         // 初始化超级面板 - 纯框架版本
+        let contextVersion = 0;
         async function initSuperPanel(explicitContext = null) {
+            const ticket = ++contextVersion;
+            document.querySelector('.panel-subtitle').removeAttribute('title');
+            actions = [];
+            document.getElementById('actions-container').replaceChildren();
             try {
                 console.log('🚀 超级面板框架初始化开始');
-                if (explicitContext) currentContext = explicitContext;
-                else currentContext = await ipcRenderer.invoke('get-clipboard-context');
+                const next = explicitContext || await ipcRenderer.invoke('get-clipboard-context');
+                if (ticket !== contextVersion) return;
+                currentContext = next;
                 currentClipboardText = currentContext.text || '';
 
                 // 从插件API加载所有注册的功能
                 const newActions = await ipcRenderer.invoke('get-super-panel-actions', currentContext);
-                console.log('🔧 重新加载到的功能:', newActions.length, '个');
-                updateClipboardInfo(currentClipboardText, newActions[0]?.contextTypes || []);
+                if (ticket !== contextVersion) return;
+                const scene = newActions[0]?.scene || '常用操作';
+                const types = newActions[0]?.contextTypes || [];
+                const paths = currentClipboardText.trim().split(/\r?\n/).map(line => line.trim().replace(/^"|"$/g, ''));
+                // 文件场景默认回车先选择处理方式，避免将本地路径直接交给网络搜索。
+                if (types.includes('file')) {
+                    newActions.unshift({ type: 'host-files', title: '处理' + scene, icon: '📂',
+                        recommended: true, scene, paths, description: '选择本地工具，预览后再操作' });
+                }
+                const count = newActions.filter(a => a.recommended).length;
+                document.querySelector('.panel-subtitle').textContent = count ? scene + ' · 推荐 ' + count + ' 项' : scene + ' · 可拖入文件';
+                updateClipboardInfo(currentClipboardText, types);
 
                 // 更新功能列表
                 actions = newActions;
@@ -480,7 +501,7 @@
             const infoElement = document.getElementById('selected-text-info');
             if ((text && text.trim()) || currentContext.hasImage) {
                 const displayText = text.length > 50 ? text.substring(0, 50) + '...' : text;
-                const typeText = currentContext.hasImage ? '图片' : (Array.isArray(types) && types.length ? types.join('/') : '文本');
+                const typeText = types.includes('file') ? '文件' : currentContext.hasImage ? '图片' : '文本';
                 const sourceText = currentContext.source === 'selection' ? '选区' : '剪贴板';
                 infoElement.textContent = `[${sourceText}:${typeText}] ${displayText}`;
                 infoElement.style.display = 'block';
@@ -524,7 +545,7 @@
         // 创建功能元素
         function createActionElement(action, index) {
             const actionDiv = document.createElement('div');
-            actionDiv.className = 'action-item';
+            actionDiv.className = action.recommended ? 'action-item recommended' : 'action-item';
             actionDiv.dataset.index = index;
             actionDiv.draggable = true; // 启用拖拽
 
@@ -603,7 +624,7 @@
             // 鼠标悬浮显示完整标题和描述，便于查看动作详情。
             titleDiv.title = action.description ? fullTitle + '\n' + action.description : fullTitle;
 
-            actionDiv.appendChild(deleteBtn);
+            if (action.type !== 'host-files') actionDiv.appendChild(deleteBtn);
             actionDiv.appendChild(iconDiv);
             actionDiv.appendChild(titleDiv);
 
@@ -657,33 +678,37 @@
         }
 
         // 执行功能 - 通过插件API
+        let executing = false;
         async function executeAction(action) {
+            if (executing) return;
+            if (action.type === 'host-files') return fileDrop.present(action.paths);
+            executing = true;
+            const ticket = contextVersion;
             try {
-                console.log('🎯 执行功能:', action.title);
-
-                // 关闭面板
-                closePanel();
-
-                // 通过插件API执行功能
+                // 收到成功回执后再关闭，避免失败时失去反馈。
                 const result = await ipcRenderer.invoke('execute-super-panel-action', {
                     action: action,
                     clipboardText: currentClipboardText
                 });
 
-                if (!result.success) {
-                    console.error('功能执行失败:', result.error);
-                    showNotification(result.error || '功能执行失败', 'error');
+                if (ticket !== contextVersion) return;
+                if (result?.success === true) closePanel();
+                else {
+                    console.error('功能执行失败:', result?.error);
+                    showNotification(result?.error || '功能执行失败', 'error');
                 }
 
             } catch (error) {
                 console.error('❌ 执行功能失败:', error);
-                showNotification(`执行失败: ${error.message}`, 'error');
-            }
+                if (ticket === contextVersion) showNotification('操作失败，请重试。', 'error');
+            } finally { executing = false; }
         }
 
         // 显示通知
         function showNotification(message, type = 'info') {
-            // 这里可以实现通知显示逻辑
+            const subtitle = document.querySelector('.panel-subtitle');
+            subtitle.textContent = message;
+            subtitle.title = message;
             console.log(`[${type.toUpperCase()}] ${message}`);
         }
 
@@ -700,7 +725,10 @@
         // 键盘导航
         document.addEventListener('keydown', (e) => {
             const items = document.querySelectorAll('.action-item');
-            const gridCols = Math.floor(430 / 70); // 根据容器宽度计算列数
+            if (e.isComposing || e.keyCode === 229 || e.repeat || document.querySelector('#file-actions[open]')) return;
+            if (e.target.closest?.('button') && e.key === 'Enter') return;
+            const grid = document.querySelector('.actions-grid');
+            const gridCols = grid ? getComputedStyle(grid).gridTemplateColumns.split(' ').length : 1;
 
             switch (e.key) {
                 case 'ArrowUp':
@@ -771,12 +799,14 @@
         ipcRenderer.on('refresh-super-panel', () => {
             console.log('🔄 收到刷新超级面板请求');
             // 确保完全重新初始化面板
+            fileDrop.dismiss();
             actions = []; // 清空现有功能列表
             initSuperPanel();
         });
 
         // 右键长按由主进程直接传入选区，避免再次读取已被恢复的剪贴板。
         ipcRenderer.on('super-panel-context', (event, context) => {
+            fileDrop.dismiss();
             actions = [];
             initSuperPanel(context || { text: '', hasImage: false, source: 'selection' });
         });
@@ -784,8 +814,7 @@
         // 监听功能列表直接更新
         ipcRenderer.on('super-panel-actions-updated', (event, newActions) => {
             console.log('🔄 直接接收功能列表更新:', newActions.length, '个');
-            actions = newActions;
-            renderActions();
+            initSuperPanel(currentContext);
         });
 
         // 移除功能
@@ -813,7 +842,7 @@
             setTimeout(() => {
                 ipcRenderer.invoke('notify-input-active', false);
                 ipcRenderer.invoke('has-super-panel-child-window').then((hasChildWindow) => {
-                    if (!document.hasFocus() && !hasChildWindow) {
+                    if (!document.hasFocus() && !hasChildWindow && !document.querySelector('#file-actions[open]')) {
                         closePanel();
                     }
                 }).catch(() => {

@@ -10,6 +10,7 @@ const { importLocalSoftware } = require('./python-support/software_store');
 const { preparePluginConfig, safePluginId } = require('./python-support/plugin_config');
 const { createPluginAppId, resolvePluginVisual } = require('./python-support/plugin_visual');
 
+const { checkFiles } = require('./file-actions');
 const SUPPORT_DIR = path.join(__dirname, 'python-support');
 // 只识别已核实的标准模板，不能把恰好调用同名 helper 的自定义启动器覆盖掉。
 const LEGACY_HELPER_HASHES = {
@@ -434,7 +435,26 @@ class PythonManager {
         });
     }
 
-    async run(id, { installDependencies = false } = {}) {
+    fileHandlers(paths) {
+        if (!paths.length) return [];
+        return this.list({ includeHidden: false }).filter(item => {
+            const rule = item._metadata?.fileInput;
+            return !item.standalone && Array.isArray(rule?.extensions) &&
+                (paths.length === 1 || rule.multiple === true) &&
+                paths.every(file => rule.extensions.some(ext => typeof ext === 'string' && /^[a-z0-9]{1,12}$/i.test(ext)
+                    && path.extname(file).toLowerCase() === '.' + ext.toLowerCase()));
+        }).map(({ id, name }) => ({ id, name }));
+    }
+
+    async runWithFiles(id, files, installDependencies = false) {
+        const paths = await checkFiles(files);
+        if (!this.fileHandlers(paths).some(item => item.id === id)) throw failure('该程序不支持所选文件', 'PLUGIN_INVALID');
+        if (process.platform === 'win32' && paths.join('   ').length > 28000) throw failure('文件路径过长，请分批处理', 'PLUGIN_INVALID');
+        return this.run(id, { installDependencies }, paths);
+    }
+
+    // 文件参数独立于普通启动选项，避免未声明支持的程序意外收到路径。
+    async run(id, { installDependencies = false } = {}, fileArgs = []) {
         if (this.closing) throw failure('程序正在退出', 'APP_CLOSING');
         if (this.running.has(id) || this.pending.has(id)) throw failure('该 Python 程序已在运行', 'PLUGIN_RUNNING');
         this.pending.add(id);
@@ -464,7 +484,7 @@ class PythonManager {
             const args = [path.join(SUPPORT_DIR, 'plugin_bootstrap.py'), '--script', entry,
                 '--plugin-dir', item.folderPath, '--logo', item.logoPath || '', '--icon', item.taskbarIconPath || '',
                 '--mac-icon', item.macIconPath || '',
-                '--config', config.configPath, '--config-dir', config.configRoot, '--app-id', item.pluginAppId];
+                '--config', config.configPath, '--config-dir', config.configRoot, '--app-id', item.pluginAppId, ...fileArgs];
             return await new Promise((resolve, reject) => {
                 const child = spawn(runtime.executable, args, { cwd: item.folderPath, env: this._env(runtime, item, config), windowsHide: true });
                 const record = { child, item, temporary, stage: 'run' };

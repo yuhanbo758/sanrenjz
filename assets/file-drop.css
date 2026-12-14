@@ -1,0 +1,11 @@
+body.file-hover::after {content:"松开以选择文件处理方式";position:fixed;inset:10px;z-index:10000;display:grid;place-items:center;pointer-events:none;background:#edf5ffed;color:#1557a1;border:2px dashed #357ad7;border-radius:14px;font:600 16px "Microsoft YaHei",sans-serif}
+#file-actions {margin:auto;padding:18px;border:1px solid #dae5f1;box-shadow:0 20px 60px #102c5240;border-radius:15px;width:min(440px,90vw);max-height:92vh;overflow:auto;box-sizing:border-box;color:#203653;font:14px/1.45 "Microsoft YaHei",sans-serif;text-align:left;background:white}
+#file-actions::backdrop {background:#13294355}
+#file-actions header,#file-actions section button {display:flex;align-items:center;justify-content:space-between}
+#file-actions header {font-size:16px}
+#file-actions button {cursor:pointer;font:inherit;color:inherit;background:white;border:0;border-radius:8px;padding:2px 8px}
+#file-actions section button {width:100%;padding:10px;margin-top:5px;background:#f2f6fb}
+#file-actions button:hover,#file-actions button:focus-visible {background:#dfedff;color:#104c9b;outline:1px solid #87b3ee}
+#file-actions .file-summary,#file-actions p,#file-actions small {font-size:12px;color:#50657e;line-height:1.5}
+#file-actions .file-summary {margin:5px 0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#file-actions p {margin:12px 0 0}

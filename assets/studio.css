@@ -1,0 +1,58 @@
+#studio-command {display:block;user-select:text;overflow-wrap:anywhere;font-size:12px;background:#edf4fa;padding:7px;border-radius:5px}
+#studio-login summary {cursor:pointer;color:#185e91;font-size:13px}
+#studio {width:100%;box-sizing:border-box;display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px;max-width:1240px;margin:10px auto;padding:0 20px 24px;color:#203650;font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif}
+#studio [hidden],#studio[hidden] {display:none!important}
+#studio * {box-sizing:border-box}
+#studio h2 {font-size:19px;margin:0 0 10px}
+#studio button,#studio input:not([type=checkbox]),#studio select,#studio textarea {border:1px solid #d6e1ee;background:white;border-radius:8px;color:inherit;padding:7px 10px;font:inherit;min-width:0;max-width:100%}
+#studio button {cursor:pointer;font-size:13px}
+#studio button:disabled {opacity:.5;cursor:default}
+#studio button:hover:not(:disabled),#studio button[aria-pressed=true] {background:#e9f3ff;color:#155cae;border-color:#a3c6eb}
+#studio button.primary {color:white;background:#1363b4;border-color:#1363b4;margin-left:auto;padding:8px 20px}
+#studio button.primary:hover {background:#104e94;color:white}
+#studio small,#studio p,#studio-count {color:#59708b;font-size:12px;margin:0;overflow-wrap:anywhere}
+#studio #studio-status,#studio #studio-result {color:#185e91;white-space:pre-wrap}
+.studio-nav,.studio-pane {background:white;border:1px solid #dfe7f0;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.studio-nav {align-self:start}
+.studio-nav hr {width:100%;border:0;border-bottom:1px solid #e6edf5;margin:4px 0}
+.studio-nav select {display:block;width:100%;margin-top:5px}
+.studio-line,.studio-pane header,#studio-steps section {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.studio-pane header,.studio-nav .studio-line {justify-content:space-between}
+.studio-pane header {font-size:17px}
+#studio-chat {height:max(515px,calc(100vh - 144px))}
+#studio-welcome {text-align:center;margin:auto 0}
+#studio-welcome button {margin:16px 3px}
+#studio-history {overflow:auto;flex:1;min-height:0}
+#studio-history:empty {flex:0}
+#studio-history article {width:fit-content;max-width:92%;padding:10px 14px;margin:8px 0;border-radius:12px;background:#f2f5f9;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#studio-history article.user {margin-left:auto;background:#e2f0ff}
+#studio-history button {display:block;margin-top:8px}
+.studio-compose {border:1px solid #b6cde5;border-radius:12px;padding:10px}
+#studio .studio-compose textarea {border:0;width:100%;height:auto;resize:vertical;max-height:190px}
+#studio-steps {border:none;margin:0;padding:0;min-width:0}
+#studio-steps section {background:#f3f7fc;border:1px solid #e2ebf5;border-radius:10px;padding:12px;position:relative}
+#studio-steps section+section {margin-top:12px}
+#studio-steps section+section:before {content:"";position:absolute;top:-14px;left:25px;height:13px;border-left:2px solid #a3c8ee}
+#studio-steps b {display:grid;place-items:center;width:25px;height:25px;border-radius:50%;background:#dcecff;color:#125ba8}
+#studio-steps strong {margin-right:6px}
+#studio-steps input[type=number] {width:78px}
+#studio-template,#studio-prefix {width:150px}
+#studio-preview {max-height:155px;overflow:auto;font-size:13px;overflow-wrap:anywhere;color:#506582;white-space:pre-wrap;user-select:text}
+#studio-result {user-select:text}
+@media(max-width:810px){#studio{grid-template-columns:195px minmax(0,1fr);gap:8px;padding:0 10px}.studio-nav,.studio-pane{padding:12px}.engine-nav{flex-wrap:wrap}}
+
+.studio-compose>div:first-child{margin-bottom:8px}
+#studio-welcome button{margin:6px 3px}
+#studio-history details{margin:8px 0}
+#studio-history pre,#studio-log{padding:10px;background:#f5f8fc;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.6 Consolas,monospace}
+#studio-log:empty{display:none}
+#studio-chain article,#studio-gallery article,#studio-jobs article{border:1px solid #dfe7f0;border-radius:10px;padding:12px;background:#f8fbff;margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;overflow-wrap:anywhere}
+#studio-chain article>strong,#studio-gallery article>strong,#studio-jobs article>span{flex:1;min-width:120px}
+#studio-chain input[type=number]{width:88px}
+#studio-chain textarea,#studio-gallery small{width:100%}
+#studio-action{flex:1}
+#studio-triggers summary{cursor:pointer;color:#155cae}
+#studio-triggers .studio-line{margin:12px 0}
+#studio .studio-compose textarea{width:100%}
+#studio-selected{max-width:50%}
+#studio-editor,#studio-market{align-self:start}

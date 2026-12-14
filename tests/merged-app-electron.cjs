@@ -24,7 +24,7 @@ app.whenReady().then(async () => {
         const initial = await win.webContents.executeJavaScript(`(async()=>({title:document.title,python:await require('electron').ipcRenderer.invoke('python:status'),engines:[...document.querySelectorAll('.engine-tab')].map(b=>b.textContent),count:cachedPlugins?.length,visible:[...document.querySelectorAll('.plugin-card')].filter(c=>c.style.display!=='none').map(c=>c.dataset.engine),errors:document.body.innerText.includes('undefined')}))()`);
         assert(initial.title === '三人聚智', '新应用标题');
         assert(initial.python.mode === 'none' && !initial.python.configured, '没有 Python 仍可启动主界面');
-        assert(initial.engines.join(',') === '效率工具,py程序', '两类菜单');
+        assert(initial.engines.join(',') === '效率工具,py程序,工作台,AI 与工作流,插件市场', '主导航四个入口');
         assert(initial.count >= 44 && initial.visible.every(e => e === 'tools'), '默认效率工具视图及两类完整目录');
         await win.webContents.executeJavaScript("document.querySelectorAll('dialog[open]').forEach(d=>d.close());document.querySelector('[data-engine=python]').click();");
         const py = await win.webContents.executeJavaScript("({visible:[...document.querySelectorAll('.plugin-card')].filter(c=>c.style.display!=='none').map(c=>c.dataset.engine),buttons:document.querySelectorAll('.py-run').length})");

@@ -1223,6 +1223,9 @@
         }
     </style>
     <link rel="stylesheet" href="merged-ui.css">
+    <link rel="stylesheet" href="assets/file-drop.css">
+    <link rel="stylesheet" href="assets/dashboard.css">
+    <link rel="stylesheet" href="assets/studio.css">
 </head>
 <body>
     <div id="header">
@@ -1265,12 +1268,29 @@
     <nav class="engine-nav" aria-label="工具类型">
         <button type="button" data-engine="tools" class="engine-tab active" aria-pressed="true">效率工具</button>
         <button type="button" data-engine="python" class="engine-tab" aria-pressed="false">py程序</button>
+        <button type="button" data-engine="dashboard" class="engine-tab" aria-pressed="false">工作台</button>
+        <button type="button" data-engine="studio" class="engine-tab" aria-pressed="false">AI 与工作流</button>
         <button type="button" data-engine="market" class="engine-tab" aria-pressed="false">插件市场</button>
         <span id="engine-status">双击打开工具</span>
         <button type="button" id="python-quick-logs" title="查看效率插件和 Python 程序运行日志">日志</button>
         <button type="button" id="python-quick-settings" hidden>Python 环境</button>
     </nav>
     <div id="plugins-container"></div>
+    <section id="dashboard" hidden aria-label="个人工作台">
+        <header><h2>个人工作台</h2><label><input type="checkbox" id="dashboard-default"> 启动时打开工作台</label>
+            <button type="button" id="dashboard-refresh">刷新</button></header>
+        <button id="dashboard-drop" type="button"><strong>拖入文件，选择处理方式</strong>
+            <span>图片压缩与转换 · PDF 合并与拆分 · 表格预览 · 批量重命名</span><b>选择文件</b></button>
+        <div id="dashboard-list"></div>
+        <dialog id="dashboard-editor" class="merge-dialog">
+            <form><h3>整理收藏</h3>
+                <label class="merge-field">分组名称<input id="dashboard-group" list="dashboard-groups" maxlength="24" placeholder="输入新分组或选择已有分组，留空取消分组"></label>
+                <datalist id="dashboard-groups"></datalist>
+                <div class="merge-actions"><button type="button" id="dashboard-cancel">取消</button><button type="submit">保存</button></div>
+            </form>
+        </dialog>
+    </section>
+    <section id="studio" hidden aria-label="AI 与工作流"></section>
     <section id="market-view" aria-label="插件市场" hidden>
         <div id="market-toolbar">
             <select id="market-filter" aria-label="插件安装状态">
@@ -1731,6 +1751,7 @@
         const { searchWords } = require(fs.existsSync(searchModule) ? searchModule : path.join(avatarDocumentDirectory, 'app', 'search_utils.js'));
         // 应用搜索过滤
         function applySearch() {
+            if (currentEngine === 'dashboard') window.renderDashboard?.();
             const words = searchWords(currentSearchText);
             const cards = document.querySelectorAll('#plugins-container .plugin-card');
             cards.forEach(card => {
@@ -1815,6 +1836,7 @@
                     container.appendChild(card);
                 });
 
+                window.syncDashboard?.();
                 // 重新应用搜索过滤
                 applySearch();
                 return plugins;
@@ -1828,13 +1850,13 @@
             const card = e.target.closest('.plugin-card');
             if (!card) return;
             
+            if (e.target.closest('button')) return;
             const pluginIndex = Array.from(card.parentElement.children).indexOf(card);
             const plugin = cachedPlugins[pluginIndex];
             
             if (plugin) {
                 try {
                     console.log('正在执行插件:', plugin.path);
-                    console.log('插件信息:', plugin);
                     // 只传递可序列化的features数据
                     const serializableFeatures = plugin.features ? plugin.features.map(f => ({
                         code: f.code,
@@ -1864,6 +1886,7 @@
 
         // 搜索功能
         document.getElementById('search-box').addEventListener('input', (e) => {
+            if (currentEngine === 'studio') document.querySelector('[data-engine=tools]').click();
             currentSearchText = e.target.value.toLowerCase();
             applySearch();
         });
@@ -3018,7 +3041,12 @@
             );
         });
     </script>
+    <script src="assets/search-library.js"></script>
     <script src="merged-ui.js"></script>
+    <script src="assets/file-drop.js"></script>
+    <script src="assets/dashboard.js"></script>
+    <script src="assets/studio-editor.js"></script>
+    <script src="assets/studio.js"></script>
     <script src="assets/plugin-market-ui.js"></script>
 </body>
 </html>

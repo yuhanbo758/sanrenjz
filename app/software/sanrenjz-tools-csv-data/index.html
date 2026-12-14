@@ -120,6 +120,16 @@ $('#fileInput').onchange=event=>{if(event.target.files[0])importFile(event.targe
 for(const eventName of ['dragenter','dragover'])document.addEventListener(eventName,event=>{event.preventDefault();$('#dropzone').classList.add('active');});
 for(const eventName of ['dragleave','drop'])document.addEventListener(eventName,event=>{event.preventDefault();if(eventName==='drop')$('#dropzone').classList.remove('active');});
 document.addEventListener('drop',event=>{const file=event.dataTransfer?.files?.[0];if(file)importFile(file);});
+window.receiveHostFiles = async ({ paths }) => {
+  if ($('#csvInput').value || state.ready) return { error: '表格中已有数据，请先保存并清空后再导入。' };
+  const fs = require('fs').promises;
+  const source = paths[0];
+  if ((await fs.stat(source)).size > MAX_SIZE) return { error: '表格文件不能超过 10 MB。' };
+  const bytes = await fs.readFile(source);
+  if ($('#csvInput').value || state.ready) return { error: '表格内容已变化，取消导入。' };
+  await importFile(new File([bytes], require('path').basename(source)));
+  return state.ready ? { count: 1 } : { error: '表格解析失败，请检查格式与编码。' };
+};
 async function importFile(file){
  const ext=(file.name.match(/\.([^.]+)$/)?.[1]||'').toLowerCase();
  if(!['csv','tsv','txt','json'].includes(ext)){toast('仅支持 CSV、TSV、TXT 和 JSON 文件');return;}

@@ -1,0 +1,284 @@
+(() => {
+    const root = document.getElementById('studio');
+    root.innerHTML = require('fs').readFileSync(require('path').join(avatarDocumentDirectory,'assets','studio.html'),'utf8');
+    const el = name => document.getElementById('studio-'+name);
+    const ipc = require('electron').ipcRenderer;
+    const engine = el('engine'), model = el('model'), status = el('status'), history = el('history'), input = el('input');
+    const defaults = {width:1200,format:'webp',quality:85,number:true,prefix:''};
+    const key = 'sanrenjz.studio.v1';
+    let prefs = {}, valid = true;
+    try {
+        prefs = JSON.parse(localStorage.getItem(key) || '{}');
+        if (!prefs || typeof prefs!=='object' || Array.isArray(prefs) || (prefs.templates && !Array.isArray(prefs.templates))) throw Error();
+    } catch { prefs = {}; valid = false; status.textContent='本地偏好损坏，已保留原记录。'; }
+    prefs.templates ||= [];
+    const save = () => {
+        try {
+            if (!valid) throw Error();
+            localStorage.setItem(key,JSON.stringify(prefs));
+        } catch { status.textContent='无法保存偏好，原记录已保留。'; }
+    };
+    if (prefs.engine==='opencode') engine.value='opencode';
+    let messages = [], paths = [], ready = false, initialized = false, busy = false, running = false, revision = 0;
+    async function call(op, data={}) {
+        const result = await ipc.invoke('studio:request',op,{engine:engine.value,...data});
+        if (result.error && !result.folder) throw new Error(result.error);
+        return result;
+    }
+    function page(flow) {
+        const selected=typeof flow==='string'?flow:flow?'flow':'chat';
+        for (const id of ['chat','flow','editor','market']) {
+            el(id).hidden=id!==selected;
+            el(id+'-tab').setAttribute('aria-pressed',String(id===selected));
+        }
+        if (['editor','market'].includes(selected)) editor.refresh();
+    }
+    function clear() {
+        call('draft-clear').catch(()=>{}); messages = []; history.replaceChildren(); el('welcome').hidden=false;
+    }
+    function buttons() {
+        for (const id of ['engine','model','refresh','install','connect','clear','mode','input','find','rust']) el(id).disabled = busy;
+        el('send').disabled = busy || !ready || !model.value;
+    }
+    async function task(op, action) {
+        if (busy) return;
+        busy = true; buttons();
+        el('stop').hidden = !['chat','install'].includes(op);
+        status.textContent = ({status:'正在检测本机 CLI…',models:'正在读取已连接模型…',chat:'正在等待回复…',install:'等待确认并下载安装…'})[op];
+        try { await action(); }
+        catch (error) { status.textContent=error.message; }
+        finally { busy=false; el('stop').hidden=true; buttons(); }
+    }
+    function refresh(op='status') {
+        return task(op,async()=>{
+            const result = await call(op);
+            if (result.canceled) { status.textContent='已取消。'; return; }
+            const codex = engine.value==='codex';
+            if (op!=='models') {
+                ready = !!result.version;
+                el('login').hidden = !result.login;
+                el('command').textContent = result.login || '';
+                el('version').textContent=ready ? result.source+' · '+result.version : '未找到 CLI';
+                el('install').hidden=ready || !result.available;
+                el('install').textContent='一键安装 '+(result.installVersion || '');
+                el('connect').hidden=codex || !ready;
+                el('help').textContent=codex ? '默认使用 Codex 登录，也可选共享目录的 Responses 模型。其他接口请选择 OpenCode。' :
+                    '使用共享文本模型，或读取本机 OpenCode 已连接的模型。';
+            }
+            const before = model.value;
+            model.replaceChildren();
+            if (codex) model.add(new Option('Codex 登录 · 默认模型','default'));
+            for (const m of result.models) model.add(new Option(m.label,m.id));
+            const choice = prefs[engine.value] || result.models.find(m=>m.selected)?.id;
+            if (choice) model.value=choice;
+            if (before && before!==model.value) clear();
+            status.textContent = !ready ? (result.available ? '按需安装到应用目录，现有全局环境不变。' : '请手动安装后刷新。') :
+                !model.value ? '请选择可用模型。已有选择失效时不会自动改用其他模型。' : '';
+            if (!model.value) model.add(new Option('请选择模型',''),0);
+            if (!model.value) model.selectedIndex=0;
+        });
+    }
+    engine.onchange = () => { clear(); model.replaceChildren(); ready=false; prefs.engine=engine.value; save(); refresh(); };
+    model.onchange = () => { clear(); prefs[engine.value]=model.value; save(); status.textContent=''; buttons(); };
+    el('clear').onclick=()=>{clear();input.value='';status.textContent='';};
+    el('refresh').onclick=()=>refresh();
+    el('connect').onclick=()=>refresh('models');
+    el('install').onclick=()=>refresh('install');
+    el('stop').onclick=()=>call('cancel');
+    el('providers').onclick=async()=>{
+        try {
+            const result = await ipc.invoke('unified:run','tools:sanrenjz.tools-ai',{features:[]});
+            if (!result.success) throw new Error();
+            status.textContent='在 AI 助手中点「供应商」，保存配置后回到这里刷新。';
+        } catch {status.textContent='请先安装 AI 助手插件。';}
+    };
+    el('chat-tab').onclick=()=>page(false);
+    el('flow-tab').onclick=()=>page(true);
+    const editor=window.createStudioEditor({el,call,ipc,page,bubble,suggestion,model,status});
+    for (const id of ['market','editor']) el(id+'-tab').onclick=()=>page(id);
+    const mode=el('mode');
+    mode.onchange=()=>{
+        el('mode-help').textContent=({chat:'',tools:'离线 HTML 工具 · 先预览再安装',python:'标准库 Tkinter 窗口 · 先预览再安装',
+            plan:'向所选模型发送可见插件和操作名称',image:'生成可修改的图片步骤'})[mode.value];
+        el('send').textContent=mode.value==='chat'?'发送':'生成';
+        input.placeholder=({chat:'输入问题，Ctrl + Enter 发送',tools:'例如：制作一个文本行去重和统计工具',python:'例如：生成一个带清空按钮的单位换算器',
+            plan:'例如：把图片缩放到 1200 像素，转成 WebP 再校验',image:'描述宽度、格式和编号规则'})[mode.value];
+    };
+    function example(button) {
+        if (busy && !el('stop').hidden) return;
+        page(false);
+        mode.value=button.dataset.mode||(button.hasAttribute('data-plan')?'image':'chat');mode.onchange();
+        input.value=button.dataset.example;
+        input.focus();
+    }
+    root.querySelectorAll('[data-example]').forEach(b=>b.onclick=()=>example(b));
+    el('generate').onclick=()=>example(root.querySelector('[data-plan]'));
+    function bubble(role, content) {
+        const item = document.createElement('article');
+        item.className = role;
+        item.textContent=content;
+        history.append(item);
+        el('welcome').hidden=true;
+        history.scrollTop=history.scrollHeight;
+        return item;
+    }
+    function suggestion(item, label, callback) {
+        const b=document.createElement('button'); b.textContent=label; b.onclick=callback; item.append(b);
+        history.scrollTop=history.scrollHeight;
+    }
+    function readPlan(text) {
+        const p = JSON.parse(text.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,''));
+        if (!p || !p.width || !p.format || Object.keys(p).some(k=>!Object.hasOwn(defaults,k))) return null;
+        const plan = {...defaults,...p};
+        if (!['png','webp','jpg'].includes(plan.format) || typeof plan.number!=='boolean' ||
+            !Number.isInteger(plan.width) || plan.width<1 || plan.width>8192 || !Number.isInteger(plan.quality) || plan.quality<1 ||
+            plan.quality>100 || typeof plan.prefix!=='string' || !/^[\p{L}\p{N}_ -]{0,32}$/u.test(plan.prefix)) return null;
+        return plan;
+    }
+    // 只在本机匹配可见条目，既不上传用户插件清单，也不把模型回复当启动命令。
+    function suggestTools(content,item) {
+        const query = content.toLowerCase().replace(/\s/g,'');
+        const terms = [...new Set(query.match(/[a-z0-9]+/g)||[])];
+        const pairs = [...new Set(Array.from(query.matchAll(/(?=([\u4e00-\u9fff]{2}))/g),m=>m[1]))];
+        const words = [...pairs,...terms].slice(0,64);
+        const matches = (cachedPlugins||[]).map(p=>{
+            const name = p.name.toLowerCase().replace(/\s/g,'');
+            const keys = (p.cardKeywords||'').toLowerCase();
+            const score = (name && query.includes(name)?20:0) + words.reduce((n,w)=>n+(name.includes(w)?4:keys.includes(w)?2:0),0);
+            return {p,score};
+        }).filter(m=>m.score>0).sort((a,b)=>b.score-a.score).slice(0,3);
+        for (const {p} of matches) suggestion(item,'查看 '+p.name,()=>p.engine==='python'?window.showPythonDetails(p):openPluginDetails(p));
+        return matches.length;
+    }
+    el('find').onclick=()=>{
+        const content=input.value.trim();
+        if (!content) {input.focus();return;}
+        const item=bubble('assistant','本地匹配 · '+content);
+        if (!suggestTools(content,item)) item.textContent='没有找到相关工具。可以试试“合并 PDF”或“图片压缩”。';
+    };
+    el('send').onclick=()=> {
+        const content=input.value.trim();
+        if (!content || !model.value || busy) return;
+        const kind=mode.value,plan=kind==='image';
+        task('chat',async()=>{
+            const user={role:'user',content};
+            const next=plan ? [user] : [...messages.slice(-14),user];
+            const item=bubble('user',content);
+            try {
+                if (['tools','python','plan'].includes(kind)) {
+                    const request={kind,route:model.value,messages:[user]};
+                    if (kind==='plan') {
+                        await editor.refresh();
+                        status.textContent='正在编排…';
+                        editor.plan((await call('flow-plan',request)).flow);
+                    } else editor.preview(await call('draft-create',request));
+                    input.value='';status.textContent='';
+                    return;
+                }
+                const {text}=await call('chat',{route:model.value,messages:next,plan});
+                input.value='';
+                status.textContent='';
+                if (plan) {
+                    let p;
+                    try { p=readPlan(text); } catch {}
+                    if (!p) { bubble('assistant','未能生成可执行的图片步骤。请说明宽度、格式、质量和命名要求。'); return; }
+                    const result=bubble('assistant','建议按宽度 '+p.width+' px 等比缩放 → '+p.format.toUpperCase()+
+                        (p.format==='png'?'':'，质量 '+p.quality)+(p.number?' → 顺序编号':'')+(p.prefix?'，前缀 '+p.prefix:'')+' → 另存副本');
+                    suggestion(result,'查看并编辑步骤',()=>{if (!running) {apply(p);page(true);}});
+                } else {
+                    messages=[...next,{role:'assistant',content:text.slice(0,20000)}];
+                    const result=bubble('assistant',text);
+                    if (/图片|缩放|webp|照片/i.test(content)) suggestion(result,'打开图片工作流',()=>page(true));
+                    suggestTools(content,result);
+                }
+            } catch (error) {
+                item.remove();el('welcome').hidden=!!history.childElementCount;
+                throw error;
+            }
+        });
+    };
+    input.onkeydown=e=>{ if (!e.isComposing && !e.repeat && e.key==='Enter' && (e.ctrlKey||e.metaKey)) {e.preventDefault();el('send').click();} };
+    function settings() {
+        return {width:Number(el('width').value),format:el('format').value,quality:Number(el('quality').value),number:el('number').checked,prefix:el('prefix').value.trim()};
+    }
+    function apply(p) {
+        if (running || !p) return;
+        for (const name of ['width','quality','prefix','format']) el(name).value=p[name];
+        el('number').checked=p.number;
+        preview();
+    }
+    async function preview() {
+        const ticket=++revision;
+        el('count').textContent=paths.length ? paths.length+' 张图片' : '拖入 PNG、JPEG、BMP、WebP';
+        el('quality-label').hidden=el('format').value==='png';
+        el('next').hidden=true;
+        el('result').textContent=el('preview').textContent='';
+        el('run').disabled=true;
+        if (!paths.length) return;
+        try {
+            const result=await call('preview',{paths,settings:settings()});
+            if (ticket!==revision) return;
+            el('preview').textContent=result.rows.map(row=>require('path').basename(row.source)+'  →  '+row.after).join('\n');
+            el('run').disabled=running;
+        } catch(error) { if (ticket===revision) el('result').textContent=error.message; }
+    }
+    function templates() {
+        const select=el('templates');select.length=1;
+        prefs.templates.forEach((t,i)=>select.add(new Option(t.name,String(i))));
+        el('remove').disabled=!select.value;
+    }
+    templates();
+    el('templates').onchange=()=>{
+        const value=el('templates').value;
+        const t=value===''?null:prefs.templates[value];
+        el('remove').disabled=!t;el('template').value=t?.name||'';apply(t?.plan || defaults);
+    };
+    el('save').onclick=()=>{
+        const name=el('template').value.trim();
+        if (!name || !readPlan(JSON.stringify(settings()))) {el('result').textContent='请输入模板名并检查参数。';return;}
+        const index=prefs.templates.findIndex(t=>t.name===name);
+        if (index>=0 && !confirm('更新同名模板？')) return;
+        const i=index<0?prefs.templates.length:index;
+        prefs.templates[i]={name,plan:settings()};save();templates();el('templates').value=String(i);el('remove').disabled=false;
+    };
+    el('remove').onclick=()=>{
+        if (!el('templates').value || !confirm('删除此模板？')) return;
+        prefs.templates.splice(Number(el('templates').value),1);save();templates();el('templates').onchange();
+    };
+    el('steps').oninput=e=>{if(e.target!==el('files')) preview();};
+    el('pick').onclick=()=>el('files').click();
+    el('files').onchange=()=>{paths=Array.from(el('files').files,f=>f.path);el('files').value='';preview();};
+    el('run').onclick=async()=>{
+        if (running) return;
+        running=true;
+        el('next').hidden=true;
+        el('steps').disabled=el('templates').disabled=el('run').disabled=el('save').disabled=el('remove').disabled=true;
+        el('stop-flow').hidden=false;
+        el('result').textContent='等待选择输出位置…';
+        try {
+            const result=await call('run',{paths,settings:settings()});
+            if (result.outputs?.length) {
+                el('next').hidden=false;
+                el('next').onclick=()=>window.fileDrop.present(result.outputs);
+            }
+            el('result').textContent=result.canceled ? '已取消。' : (result.error || '处理完成。')+' 已生成 '+result.completed+' 张图片\n'+result.folder;
+        } catch(error) {el('result').textContent=error.message;}
+        finally {
+            running=false;
+            el('steps').disabled=el('templates').disabled=el('run').disabled=el('save').disabled=false;
+            el('remove').disabled=!el('templates').value;el('stop-flow').hidden=true;
+            loadPlugins(true);
+        }
+    };
+    el('stop-flow').onclick=()=>call('stop-workflow');
+    ipc.on('studio:files',(_,files)=>{
+        document.querySelector('[data-engine=studio]').click();page(true);
+        if (running) {status.textContent='工作流仍在运行，请完成后再添加。';return;}
+        paths=files;preview();
+    });
+    ipc.on('studio:progress',(_,op,n)=>{
+        if (op==='install') status.textContent='已下载 '+n+' MB';
+        if (op==='run') el('result').textContent='已转换 '+n+' / '+paths.length;
+    });
+    window.studio={open:()=>{if (!initialized) {initialized=true;refresh();}}};
+})();

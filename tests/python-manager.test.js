@@ -66,6 +66,24 @@ async function readLaunchMarker(file) {
     return value;
 }
 
+test('Python 文件入口只匹配主动声明的类型并传递独立原始路径', {skip:!python}, async t=>{
+    const {root,manager}=fixture(t);
+    const output=path.join(root,'received.json');
+    const item=await manager.importPath(plugin(root,'文件动作',
+        'import sys,json\nwith open('+JSON.stringify(output)+', "w", encoding="utf8") as f: json.dump(sys.argv[1:],f)',
+        {fileInput:{extensions:['csv'],multiple:true}}));
+    await manager.importPath(plugin(root,'普通插件'));
+    const files=['第一份 & 空格.csv','第二份.CSV'].map(p=>path.join(root,p));
+    files.forEach(p=>fs.writeFileSync(p,'test'));
+    assert.deepEqual(manager.fileHandlers(files),[{id:item.id,name:item.name}]);
+    assert.deepEqual(manager.fileHandlers([...files,'bad.txt']),[]);
+    await assert.rejects(manager.runWithFiles(item.id,[__filename]),/不支持/);
+    assert(!fs.existsSync(output));
+    assert((await manager.runWithFiles(item.id,files)).success);
+    await until(()=>fs.existsSync(output) && !manager.running.size);
+    assert.deepEqual(JSON.parse(fs.readFileSync(output,'utf8')),files);
+});
+
 test('无 Python 时可以导入、列出与筛选；读取列表不初始化用户配置', async (t) => {
     const { root, userData, settings, manager } = fixture(t, { configured: false });
     const item = await manager.importPath(plugin(root, '示例'));

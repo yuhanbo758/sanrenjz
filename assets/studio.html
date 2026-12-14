@@ -1,0 +1,96 @@
+<aside class="studio-nav">
+    <h2>AI 与工作流</h2>
+    <button id="studio-chat-tab" aria-pressed="true">对话助手</button>
+    <button id="studio-flow-tab" aria-pressed="false">图片工作流</button>
+    <button id="studio-editor-tab" aria-pressed="false">工作流编辑器</button>
+    <button id="studio-market-tab" aria-pressed="false">模板市场</button>
+    <button id="studio-rust">添加 Rust 单文件</button>
+    <hr>
+    <label>处理引擎<select id="studio-engine"><option value="codex">Codex CLI</option><option value="opencode">OpenCode CLI</option></select></label>
+    <div class="studio-line"><small id="studio-version">尚未检测</small><button id="studio-refresh">刷新</button></div>
+    <button id="studio-install" hidden>一键安装</button>
+    <label>模型<select id="studio-model"></select></label>
+    <small id="studio-help"></small>
+    <details id="studio-login" hidden><summary>如何登录 CLI？</summary><small>在本机终端中执行以下命令，按提示完成授权。配置共享 API 模型时可跳过。</small><code id="studio-command"></code></details>
+    <button id="studio-connect" hidden>读取 OpenCode 已连接模型</button>
+    <button id="studio-providers">打开共享供应商设置</button>
+    <p id="studio-status" role="status"></p>
+</aside>
+<div class="studio-pane" id="studio-chat">
+    <header><strong>对话助手</strong><button id="studio-clear">新对话</button></header>
+    <div id="studio-history" aria-live="polite"></div>
+    <div id="studio-welcome">
+        <h2>今天要做什么？</h2>
+        <p>选好模式，描述想解决的问题。</p>
+        <button data-mode="tools" data-example="做一个文本整理工具，支持去重、删除空行和字数统计。">生成效率工具</button>
+        <button data-mode="python" data-example="做一个可以在摄氏度和华氏度之间换算的桌面小程序。">生成 Python 程序</button>
+        <button data-mode="plan" data-example="把一批图片缩放到 1200 像素，转为 WebP，再校验副本。">AI 选择插件</button>
+        <button data-example="请解释这段 Python 报错并给出修改建议。">分析报错</button>
+        <button data-example="图片等比缩放到宽度 1200 像素，转 WebP，质量 85，按顺序编号，另存到新文件夹。" data-plan>生成图片工作流</button>
+    </div>
+    <div class="studio-compose">
+        <div class="studio-line">
+            <select id="studio-mode" aria-label="对话模式">
+                <option value="chat">对话问答</option><option value="tools">生成效率工具</option><option value="python">生成 Python 程序</option>
+                <option value="plan">AI 选择插件并编排</option><option value="image">生成图片工作流</option>
+            </select><small id="studio-mode-help"></small>
+        </div>
+        <textarea id="studio-input" rows="3" maxlength="10000" placeholder="输入问题，Ctrl + Enter 发送" aria-label="聊天内容"></textarea>
+        <div class="studio-line">
+
+            <button id="studio-stop" hidden>停止</button>
+            <button id="studio-find" title="只查本地工具，不调用模型">找本地工具</button>
+            <button id="studio-send" class="primary">发送</button>
+        </div>
+    </div>
+    <small>模型服务可能计费。编排会发送可见插件名称和操作名，聊天不会发送拖入的文件。切换模型会开始新对话。</small>
+</div>
+<div class="studio-pane" id="studio-flow" hidden>
+    <header><strong>图片工作流</strong><button id="studio-generate">用对话生成</button></header>
+    <div class="studio-line">
+        <select id="studio-templates" aria-label="选择模板"><option value="">内置 · 网页配图</option></select>
+        <input id="studio-template" maxlength="24" placeholder="模板名称" aria-label="模板名称">
+        <button id="studio-save">保存模板</button><button id="studio-remove">删除</button>
+    </div>
+    <fieldset id="studio-steps">
+        <section><b>1</b><strong>选择图片</strong><span id="studio-count">拖入 PNG、JPEG、BMP、WebP</span>
+            <button id="studio-pick">选择文件</button><input id="studio-files" type="file" accept=".png,.jpg,.jpeg,.bmp,.webp" multiple hidden>
+        </section>
+        <section><b>2</b><strong>等比缩放</strong><label>宽度 <input id="studio-width" type="number" min="1" max="8192" value="1200"> px</label></section>
+        <section><b>3</b><strong>转换格式</strong><select id="studio-format" aria-label="输出格式"><option value="webp">WebP</option><option value="jpg">JPEG</option><option value="png">PNG</option></select>
+            <label id="studio-quality-label">质量 <input id="studio-quality" type="number" min="1" max="100" value="85"></label></section>
+        <section><b>4</b><strong>命名副本</strong><label><input id="studio-number" type="checkbox" checked> 顺序编号</label>
+            <input id="studio-prefix" maxlength="32" placeholder="前缀（可选）" aria-label="前缀"></section>
+    </fieldset>
+    <small>按名称排序，在选择的位置新建独立文件夹。保留原件，动图转为静态图。</small>
+    <div id="studio-preview"></div>
+    <p id="studio-result" role="status"></p>
+    <div class="studio-line"><button id="studio-next" hidden>将副本交给其他工具</button><button id="studio-stop-flow" hidden>停止处理</button><button id="studio-run" class="primary" disabled>确认并选择输出位置</button></div>
+</div>
+
+<div class="studio-pane" id="studio-editor" hidden>
+    <header><strong>工作流编辑器</strong><button id="studio-new">新建</button></header>
+    <div class="studio-line">
+        <input id="studio-name" maxlength="48" placeholder="工作流名称" aria-label="工作流名称" value="我的工作流">
+        <button id="studio-store">保存到本机</button><button id="studio-export">导出分享</button>
+    </div>
+    <div class="studio-line"><select id="studio-action" aria-label="选择操作"></select><button id="studio-add">＋ 添加步骤</button></div>
+    <div id="studio-chain"></div>
+    <small>文本步骤传递上一步的文字。文件步骤传递文件或新副本。普通插件仅按顺序启动，需要在各自窗口中操作。</small>
+    <textarea id="studio-text" rows="3" maxlength="20000" placeholder="输入要处理的文字（不保存在模板中）" aria-label="工作流文本"></textarea>
+    <div class="studio-line"><button id="studio-choose">选择文件</button><button id="studio-reset-files">清空</button>
+        <small id="studio-selected"></small><button class="primary" id="studio-execute">检查并运行</button><button id="studio-cancel" hidden>停止</button></div>
+    <pre id="studio-log" role="status"></pre>
+    <details id="studio-triggers"><summary>定时与文件夹监听</summary>
+        <div class="studio-line"><select id="studio-when" aria-label="触发方式"><option value="time">每天</option><option value="watch">新增文件时</option></select>
+        <input id="studio-time" type="time" value="09:00" aria-label="每日时间"><button id="studio-schedule">启用</button></div>
+        <label><input id="studio-auto" type="checkbox"> 自动处理（仅限另存副本、图片转换）</label>
+        <p>默认触发时加入待办，确认后运行。仅在本次应用运行期间生效。监听不含子目录。</p>
+        <div id="studio-jobs"></div>
+    </details>
+</div>
+<div class="studio-pane" id="studio-market" hidden>
+    <header><strong>模板市场</strong><button id="studio-import">导入 JSON 模板</button></header>
+    <small>离线精选与本机收藏。下载或导出 JSON 即可分享，导入后先核对步骤和指令。模板不携带输入、账户、触发器或插件代码。</small>
+    <div id="studio-gallery"></div>
+</div>

@@ -35,11 +35,14 @@ function cardSearchText(plugin) {
     return [...labels].flatMap(searchTerms).join('\n');
 }
 
+function entryKey(identity) {
+    return require('crypto').createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+}
+
 function prepareSearch(plugins, contents) {
-    const { createHash } = require('crypto');
     function index(item, title, identity) {
         const terms = searchTerms(title);
-        const searchKey = identity && createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+        const searchKey = identity && entryKey(identity);
         return { ...item, searchKey, searchTerms: terms };
     }
     return {
@@ -126,4 +129,4 @@ function searchCatalog(query, plugins, contents, limit = 50, history = {}) {
     }).slice(0, limit);
 }
 
-module.exports = { searchCatalog, prepareSearch, searchWords, cardSearchText };
+module.exports = { searchCatalog, prepareSearch, searchWords, cardSearchText, entryKey };

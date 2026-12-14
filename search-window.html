@@ -308,6 +308,7 @@
         #clear-recent {margin-right:auto}
         .shortcut-hint button {font-size:12px;padding:4px}
     </style>
+    <link rel="stylesheet" href="assets/file-drop.css">
 </head>
 <body>
     <div class="search-header">
@@ -343,6 +344,7 @@
             </div>
         </form>
     </dialog>
+    <script src="assets/search-library.js"></script>
     <script>
         const { ipcRenderer } = require('electron');
         const fs = require('fs');
@@ -355,44 +357,21 @@
         const favoriteInput = document.getElementById('favorite-option');
         const aliasInput = document.getElementById('alias-option');
         const rememberInput = document.getElementById('remember-option');
-        let preferences = { remember: true, items: {} }, storageError = false;
-        let editingKey, clearRequested;
-        try {
-            const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-            if (saved) {
-                if (typeof saved.remember !== 'boolean' || !saved.items || Array.isArray(saved.items)
-                    || typeof saved.items !== 'object' || Object.values(saved.items).some(x => !x || typeof x.alias !== 'string'
-                        || !Number.isFinite(x.used) || !Number.isFinite(x.count))) throw new Error();
-                preferences = saved;
-            }
-        } catch { storageError = true; }
-
-        // 仅保存条目标识摘要、用户设置和成功使用统计，片段及查询内容不参与持久化。
+        let preferences = { remember: false, items: {} }, editingKey, clearRequested;
+        const preferenceItem = searchLibrary.item;
+        const recordUse = result => searchLibrary.record(result.searchKey);
+        function readPreferences() {
+            try { preferences = searchLibrary.read(); }
+            catch { showNotification('搜索偏好无法读取，原记录已保留。', 'error'); }
+        }
+        readPreferences();
+        window.addEventListener('library-updated', () => {
+            readPreferences();
+            if (!optionsDialog.open && !isExecuting && !isComposing) scheduleSearch();
+        });
         function savePreferences(change) {
-            const next = structuredClone(preferences);
-            change(next);
-            let recent = 0;
-            for (const [key, item] of Object.entries(next.items).sort((a,b) => b[1].used - a[1].used)) {
-                if (item.used && ++recent > 50) item.used = item.count = 0;
-                if (!item.used && !item.favorite && !item.alias) delete next.items[key];
-            }
-            try {
-                if (storageError) throw new Error();
-                localStorage.setItem(storageKey, JSON.stringify(next));
-                preferences = next;
-                return true;
-            } catch { showNotification('搜索偏好无法保存，原记录已保留。', 'error'); return false; }
-        }
-        function preferenceItem(next, key) {
-            return next.items[key] ??= { favorite: false, alias: '', used: 0, count: 0 };
-        }
-        function recordUse(result) {
-            if (!result.searchKey || !preferences.remember || storageError) return;
-            savePreferences(next => {
-                const item = preferenceItem(next, result.searchKey);
-                item.used = Date.now();
-                item.count++;
-            });
+            try { preferences = searchLibrary.save(change); return true; }
+            catch { showNotification('搜索偏好无法保存，原记录已保留。', 'error'); return false; }
         }
         function openOptions() {
             if (isComposing || optionsDialog.open || isExecuting) return;
@@ -721,7 +700,7 @@
         // 键盘事件
         document.addEventListener('keydown', (e) => {
             // 输入法确认候选的回车和方向键只交给输入法，不能启动上一次搜索的插件。
-            if (optionsDialog.open || isComposing || e.isComposing || e.keyCode === 229) return;
+            if (document.querySelector('#file-actions[open]') || optionsDialog.open || isComposing || e.isComposing || e.keyCode === 229) return;
             if (e.target.closest?.('button') && e.key === 'Enter') return;
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
@@ -765,6 +744,7 @@
 
         // 窗口显示时重置状态
         window.addEventListener('focus', async () => {
+            readPreferences();
             if (optionsDialog.open) optionsDialog.close();
             searchInput.value = '';
             searchInput.focus();
@@ -782,7 +762,7 @@
         window.addEventListener('blur', () => {
             // 延迟隐藏，防止点击结果时立即隐藏
             setTimeout(() => {
-                if (!isPinned && !isExecuting && !document.hasFocus()) {
+                if (!isPinned && !isExecuting && !document.querySelector('#file-actions[open]') && !document.hasFocus()) {
                     hideWindow();
                 }
             }, 200);
@@ -877,5 +857,6 @@
         renderResults();
         updatePinStatus(); // 初始化时更新钉住状态
     </script>
+    <script src="assets/file-drop.js"></script>
 </body>
 </html>

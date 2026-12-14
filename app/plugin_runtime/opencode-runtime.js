@@ -153,6 +153,8 @@ class OpenCodeRuntime {
   constructor(options = {}) {
     this.fetch = options.fetch || global.fetch;
     this.spawn = options.spawn || spawn;
+    this.executable = options.executable;
+    this.password = options.password;
     this.serverUrl = String(options.serverUrl || '').replace(/\/+$/, '');
     this.child = null;
     this.starting = null;
@@ -192,9 +194,13 @@ class OpenCodeRuntime {
     try {
       const port = await getFreePort();
       if (controller.signal.aborted || generation !== this.generation) throw new Error('OpenCode 启动已取消');
-      const executable = resolveExecutable();
+      const executable = this.executable || resolveExecutable();
       url = `http://127.0.0.1:${port}`;
       const profile = createCompletionProfile(this.runtimeDirectory, this.environment, this.homeDirectory);
+      if (this.password) {
+        profile.env.OPENCODE_SERVER_USERNAME = 'opencode';
+        profile.env.OPENCODE_SERVER_PASSWORD = this.password;
+      }
       child = this.spawn(executable, ['serve', '--hostname', '127.0.0.1', '--port', String(port), '--log-level', 'ERROR'], {
         cwd: profile.cwd,
         env: profile.env,
@@ -246,6 +252,10 @@ class OpenCodeRuntime {
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; abort(); }, timeoutMs);
     try {
+      if (this.password) {
+        const authorization = 'Basic ' + Buffer.from('opencode:' + this.password).toString('base64');
+        options = { ...options, headers: { ...options.headers, authorization }, redirect: 'error' };
+      }
       const response = await this.fetch(`${baseUrl}${pathname}`, { ...options, signal: controller.signal });
       return await readJson(response);
     } catch (error) {

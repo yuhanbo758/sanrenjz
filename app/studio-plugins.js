@@ -1,0 +1,102 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { randomUUID } = require('crypto');
+const skills = { tools:'electron-plugin-developer', python:'python-gui-plugin-generator' };
+
+function readObject(text) {
+    if (typeof text !== 'string' || text.length > 160000) throw Error('生成内容过长，请简化需求。');
+    let value;
+    try { value = JSON.parse(text.trim().replace(/^\x60{3}(?:json)?\s*/i,'').replace(/\s*\x60{3}$/,'')); }
+    catch { throw Error('模型没有返回完整 JSON，请简化需求后重试。'); }
+    if (typeof value?.error==='string') throw Error(value.error.slice(0,300));
+    if (!value || Array.isArray(value) || typeof value!=='object') throw Error('无法识别生成结果。');
+    return value;
+}
+
+function validate(kind, data) {
+    const {name,description,keywords,source} = data;
+    const label = v => typeof v==='string' && /^[\p{L}\p{N} _-]{1,32}$/u.test(v) && v.trim() &&
+        !Object.hasOwn(Object.prototype,v);
+    if (!label(name) || typeof description!=='string' || !description.trim() || description.length>240 ||
+        /[<>\x00-\x1f]/.test(description) || !Array.isArray(keywords) || keywords.length>12 || !keywords.every(label)
+        || typeof source!=='string' || !source.trim() || source.length>120000 || source.includes('\0') ||
+        Object.keys(data).some(k=>!['name','description','keywords','source'].includes(k))) throw Error('名称、关键词或源代码格式不符合插件规范，请重新生成。');
+    // 仅用于拒绝常见越权输出，不能代替人工审查，尤其是本机 Python 代码。
+    if (kind==='tools' && (!/<(?:html|body|main|div)\b/i.test(source) ||
+        /\b(?:require|fetch|eval|import|open)\s*\(|<\s*(?:iframe|object|embed|base|meta\s+http-equiv)|\b(?:XMLHttpRequest|WebSocket|location|process\.env)\b/i.test(source)))
+        throw Error('请生成只用内联 HTML、CSS 和 JavaScript 的离线工具。');
+    if (kind==='python' && (!/\b(?:import|from)\s+tkinter\b/.test(source) || !/\.mainloop\s*\(/.test(source) ||
+        /\b(?:subprocess|ctypes|requests|socket|urllib|webbrowser|shutil|pathlib|os|sys|__import__|eval|exec|open|compile)\b/.test(source)))
+        throw Error('请生成仅用标准库、无文件或系统操作的 Tkinter 界面。');
+    return {kind,name:name.trim(),description,keywords,source};
+}
+
+function createStudioPlugins({assets,icons,host,assistant}) {
+    const drafts = new Map();
+    function remember(data) {
+        if (drafts.size>=10) drafts.delete(drafts.keys().next().value);
+        const token = randomUUID();
+        drafts.set(token,data);
+        return {...data,token};
+    }
+    async function generate({kind,engine,route,messages}) {
+        if (!Object.hasOwn(skills,kind)) throw Error('请选择插件类型。');
+        const prompt = fs.readFileSync(path.join(assets,'skills',skills[kind],'SKILL.md'),'utf8');
+        const {text} = await assistant.handle('chat',{engine,route,messages},undefined,prompt);
+        return remember(validate(kind,readObject(text)));
+    }
+    function rust(file) {
+        const stat = fs.lstatSync(file);
+        if (!stat.isFile() || stat.size>120000 || !/\.rs$/i.test(file)) throw Error('请选择不超过 120 KB 的 Rust 单文件源码。');
+        const source = new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(file));
+        if (!/\bfn\s+main\s*\(/.test(source)) throw Error('缺少 fn main() 入口。');
+        const name = 'Rust ' + (path.parse(file).name.replace(/[^\p{L}\p{N}_ -]/gu,'_').slice(0,26) || '工具');
+        return remember(validate('rust',{name,description:'本地 Rust 单文件程序，打开后手动编译运行。',keywords:['Rust'],source}));
+    }
+    async function install(token) {
+        const draft = drafts.get(token);
+        if (!draft) throw Error('草稿已使用或已过期，请重新生成。');
+        drafts.delete(token);
+        const {kind,name,description,keywords,source} = draft;
+        const engine = kind==='python'?'python':'tools';
+        const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(),'sjz-draft-'));
+        const slug = 'studio-'+token;
+        const folder = path.join(tmp,slug);
+        const version = '1.0.0';
+        const entryId = engine+':'+slug+(engine==='python'?'/main.py':'');
+        const write = (file,value)=>fs.writeFileSync(path.join(folder,file),typeof value==='string'?value:JSON.stringify(value,null,2));
+        try {
+            fs.mkdirSync(folder);
+            if ((await host.list(true)).some(p=>p.engine===engine && p.name===name)) throw Error('已有同名插件，请换一个名称。');
+            const common = {description,version,author:'本地创建',logo:'logo.png',category:kind==='rust'?'Rust':'我的工具'};
+            for (const ext of ['png','ico']) fs.copyFileSync(path.join(icons,'icon.'+ext),path.join(folder,'logo.'+ext));
+            write('README.md','# '+name+'\n\n'+description+'\n\n仅在确认源码可信时运行。');
+            if (kind==='python') {
+                write('settings.json',{...common,name,main_file:'main.py',config_file:'config.json'});
+                write('main.py',source);
+                write('config.json',{});
+                // 标准独立启动器、VBS 和配置助手由 PythonManager.importPath 统一补齐。
+            } else {
+                write('plugin.json',{...common,pluginName:name,main:'index.html',preload:'preload.js',studioFrame:kind==='tools',
+                    features:[{code:'main',explain:name,cmds:[...new Set([name,...keywords])],mode:'none',icon:'logo.png'}]});
+                if (kind==='rust') {
+                    write('main.rs',source);
+                    for (const file of ['index.html','preload.js']) fs.copyFileSync(path.join(assets,'rust',file),path.join(folder,file));
+                } else {
+                    // 模型只能控制无同源权限的子页面，不能写入有 Node 权限的外层文档或 preload。
+                    const html = source.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+                    write('index.html','<!doctype html><meta charset="utf-8"><style>body{margin:0}iframe{border:0;width:100%;height:calc(100vh - 38px)}</style>'+
+                        '<iframe sandbox="allow-scripts" srcdoc="<meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src \'none\'; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; img-src data:; base-uri \'none\'; form-action \'none\'&quot;>'+html+'"></iframe>');
+                    write('preload.js',"window.exports={main:{mode:'none',args:{enter(){},search(a,b,setList){setList([])},select(){}}}};");
+                }
+            }
+            await host.importMarketRoot(folder,{engine,entryId,version},false);
+            const item = (await host.list(true)).find(p=>p.id===entryId);
+            if (!item) throw Error('已写入插件目录，未能刷新条目，请重新加载列表。');
+            return {id:entryId,folder:item.folderPath || item.path};
+        } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
+    }
+    return {generate,rust,install,clear:()=>drafts.clear()};
+}
+module.exports = {createStudioPlugins,readObject,validate};

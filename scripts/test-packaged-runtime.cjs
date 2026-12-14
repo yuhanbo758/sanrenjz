@@ -279,6 +279,18 @@ async function runSmoke({ root = path.resolve(__dirname, '..'), platform, arch, 
             // 安装态的搜索模块和拼音依赖分别位于 resources 与 ASAR，须从真实宿主验证。
             const searchReady = await evaluate("(async()=>{const ipc=require('electron').ipcRenderer;const catalog=await ipc.invoke('search-catalog-get');return catalog.contents.some(row=>row.title==='图片压缩' && row.searchTerms?.includes('tpys') && row.searchTerms.includes('tupianyasuo'));})()");
             record(searchReady === true, 'packaged-pinyin-index');
+            stage = 'dashboard';
+            await evaluate("document.querySelector('[data-engine=dashboard]').click();true");
+            await waitFor(() => evaluate("!document.querySelector('#dashboard').hidden && !!document.querySelector('.desk-grid')"));
+            record(await evaluate("typeof window.fileDrop?.present==='function' && !!document.querySelector('.dashboard-star')"), 'packaged-dashboard-and-file-actions');
+            stage = 'studio';
+            record(await evaluate("typeof window.studio?.open==='function' && document.querySelectorAll('#studio-steps section').length===4 && document.querySelectorAll('#studio-engine option').length===2"),'packaged-ai-workflow-ui');
+            record(await evaluate("['skills/electron-plugin-developer/SKILL.md','skills/python-gui-plugin-generator/SKILL.md','rust/index.html','rust/preload.js'].every(file=>require('fs').existsSync(require('path').join(avatarDocumentDirectory,'assets',file))) && document.querySelectorAll('#studio-mode option').length===5"),'packaged-plugin-skills');
+            const studioList = await evaluate("require('electron').ipcRenderer.invoke('studio:request','flow-list',{})");
+            record(studioList.gallery?.length>=4 && studioList.rows.some(r=>r.id==='image') && !studioList.jobs.length,'packaged-workflow-catalog');
+            const sample = path.join(layout.resources,'build','icon.png');
+            const plan = await evaluate("require('electron').ipcRenderer.invoke('studio:request','preview',{settings:{width:1200,format:'webp',quality:85,prefix:'',number:true},paths:"+JSON.stringify([sample])+"})");
+            record(plan.rows?.[0]?.after==='001-icon.webp','packaged-image-workflow-preview');
             stage = 'engine-navigation';
             record(await evaluate("Boolean(document.querySelector('[data-engine=tools]') && document.querySelector('[data-engine=python]'))"), 'both-engine-menus');
             await evaluate("document.querySelector('[data-engine=python]').click();true");
@@ -325,6 +337,14 @@ async function runSmoke({ root = path.resolve(__dirname, '..'), platform, arch, 
                 record(true, 'packaged-dock-native-cleanup');
                 await evaluate("require('electron').ipcRenderer.invoke('unified:stop','tools:dock-acceptance-safe')");
             }
+            stage = 'file-transfer';
+            const pdf = path.join(sandbox, '验收文件.pdf');
+            const document = await require('pdf-lib').PDFDocument.create();
+            document.addPage();
+            const bytes = Buffer.from(await document.save());
+            fs.writeFileSync(pdf, bytes);
+            const transfer = await evaluate("require('electron').ipcRenderer.invoke('host:files'," + JSON.stringify([pdf]) + ",'split')");
+            record(transfer.success && transfer.count === 1 && bytes.equals(fs.readFileSync(pdf)), 'packaged-pdf-preview');
             stage = 'shutdown';
             await evaluate("setTimeout(()=>require('@electron/remote').app.quit(),20);true").catch(() => {});
             await settleWithin(closed, 12000);

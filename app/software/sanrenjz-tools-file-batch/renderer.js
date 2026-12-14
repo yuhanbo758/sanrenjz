@@ -32,6 +32,12 @@ function addSources(paths) {
   try { api.batch.collect(sourcePaths, $('#recursive').checked); refreshSources(); }
   catch (error) { sourcePaths = previous; toast(error.message); }
 }
+window.receiveHostFiles = ({ action, paths }) => {
+  if (busy) return { error: '正在处理文件，请稍后再试。' };
+  showTool(action);
+  addSources(paths);
+  return { count: paths.filter(p => files.includes(p)).length };
+};
 $('#pickFiles').onclick = () => addSources(api.selectFiles({ multiple: true }));
 $('#pickDir').onclick = () => { const dir = api.selectDirectory('选择待处理目录'); if (dir) addSources([dir]); };
 $('#clearFiles').onclick = () => { sourcePaths = []; refreshSources(); };
