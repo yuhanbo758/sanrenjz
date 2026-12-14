@@ -20,9 +20,15 @@
         try { return await task(); } catch (error) { errorMessage(error); } finally { button.disabled = false; }
     }
     function refresh() { return loadPlugins(true); }
-    const open = modal('open-plugin-dialog', '打开插件', `<p>添加后不会自动运行。带其他模块或资源的 Python 程序请选择插件文件夹。</p><div class="merge-import-options"><button type="button" data-kind="python-file"><strong>python文件</strong><small>添加单个 .py 文件</small></button><button type="button" data-kind="python-folder"><strong>python插件文件夹</strong><small>添加 settings.json 插件及配套资源</small></button><button type="button" data-kind="tools-folder"><strong>效率插件</strong><small>选择包含 plugin.json 的文件夹</small></button><button type="button" data-kind="tools-zip">从 ZIP 打开效率插件或 Python 插件</button></div>`);
+    const open = modal('open-plugin-dialog', '打开插件', `<p>添加后不会自动运行。带其他模块或资源的 Python 程序请选择插件文件夹。</p><div class="merge-import-options"><button type="button" data-kind="python-file"><strong>python文件</strong><small>添加单个 .py 文件</small></button><button type="button" data-kind="python-folder"><strong>python插件文件夹</strong><small>添加 settings.json 插件及配套资源</small></button><button type="button" data-kind="rust-file"><strong>Rust 单文件</strong><small>添加 .rs 源码到 Rust 程序</small></button><button type="button" data-kind="tools-folder"><strong>效率插件</strong><small>选择包含 plugin.json 的文件夹</small></button><button type="button" data-kind="tools-zip">从 ZIP 打开效率插件或 Python 插件</button></div>`);
     document.getElementById('local-file-btn').onclick = () => open.showModal();
     open.querySelectorAll('[data-kind]').forEach(button => button.onclick = () => busy(button, async () => {
+        if (button.dataset.kind==='rust-file') {
+            open.close();
+            document.querySelector('[data-engine=rust]').click();
+            document.getElementById('studio-rust').click();
+            return;
+        }
         const result = await ipc.invoke('unified:import', button.dataset.kind);
         if (result.canceled) return;
         if (result.error || result.errors?.length) throw new Error(result.error || result.errors.join('\n'));
@@ -33,6 +39,7 @@
         const market = currentEngine === 'market';
         const dashboard = currentEngine === 'dashboard';
         const studio = currentEngine === 'studio';
+        document.getElementById('rust-toolbar').hidden = currentEngine!=='rust';
         document.getElementById('studio').hidden = !studio;
         document.getElementById('plugins-container').hidden = market || dashboard || studio;
         document.getElementById('dashboard').hidden = !dashboard;
@@ -41,6 +48,10 @@
         document.getElementById('python-quick-settings').hidden = currentEngine !== 'python';
         document.getElementById('engine-status').textContent = currentEngine === 'python' ? '双击或点击运行；解释器在设置中选择' : '双击打开工具';
         document.getElementById('search-box').placeholder = currentEngine === 'python' ? '搜索 py程序…' : '搜索效率工具…';
+        if (currentEngine==='rust') {
+            document.getElementById('engine-status').textContent='双击运行';
+            document.getElementById('search-box').placeholder='搜索 Rust 程序…';
+        }
         if (studio) {
             document.getElementById('engine-status').textContent = '';
             document.getElementById('search-box').placeholder = '搜索效率工具…';
@@ -393,7 +404,9 @@
     }).finally(() => renderRuntimeLogs(false));
     window.runUnifiedPlugin = async p => {
         try {
-            let result = await call('unified:run', p.id, { features: p.features || [] });
+            let result = p.studioKind==='rust'?await ipc.invoke('studio:request','draft-launch',{id:p.id}):
+                await call('unified:run', p.id, { features: p.features || [] });
+            if (result?.error) throw Error(result.error);
             if (result?.requiresDependencies) {
                 if (!confirm(`“${p.name}”需要安装以下依赖到当前选择的 Python：\n\n${(result.packages || []).join('\n')}\n\n安装并运行？`)) return;
                 showLogs(p.id).catch(errorMessage);
@@ -411,7 +424,11 @@
     };
     document.getElementById('plugins-container').addEventListener('click', event => {
         const card = event.target.closest('.plugin-card'); if (!card) return;
-        const p = cachedPlugins?.find(p => p.id === card.dataset.pluginId); if (!p || p.engine !== 'python') return;
+        const p = cachedPlugins?.find(p => p.id === card.dataset.pluginId);
+        if (!p) return;
+        if (event.target.closest('.rust-run')) return window.runUnifiedPlugin(p);
+        if (event.target.closest('.studio-edit')) return window.studio.edit(p.id);
+        if (p.engine !== 'python') return;
         if (event.target.closest('.py-run')) window.runUnifiedPlugin(p);
         if (event.target.closest('.py-stop')) call('unified:stop', p.id).then(refresh).catch(errorMessage);
         if (event.target.closest('.py-logs')) showLogs(p.id).catch(errorMessage);

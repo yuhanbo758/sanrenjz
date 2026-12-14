@@ -6,32 +6,32 @@ const {execFile} = require('child_process');
 const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
 const win = process.platform==='win32';
 const suffix = win?'.exe':'';
-const here = __dirname;
-const file = path.join(here,'main.rs');
-const cache = path.join(here,'.runtime');
-const exe = path.join(cache,'program'+suffix);
-const receipt = path.join(cache,'build.json');
+const file = path.join(__dirname,'main.rs');
 function compiler() {
     const dirs = [...(process.env.PATH||'').split(path.delimiter),path.join(require('os').homedir(),'.cargo','bin')];
     const tool = dirs.filter(d=>path.isAbsolute(d)).map(d=>path.join(d,'rustc'+suffix)).find(p=>fs.existsSync(p));
     if (!tool) throw Error('未发现 rustc，请先配置 Rust 工具链并重启三人聚智。');
     return tool;
 }
-function invoke(cmd,args,input,signal) {
+function invoke(cmd,args,input,signal,here,strict=false) {
     return new Promise((resolve,reject)=>{
         const child = execFile(cmd,args,{cwd:here,windowsHide:true,shell:false,timeout:60000,maxBuffer:1024*1024,signal},
-            (error,out,err)=>error?reject(Error(err||error.message)):resolve(out+err));
+            (error,out,err)=>error?reject(Error(strict?'Rust 程序退出异常。':err||error.message)):resolve(strict?out:out+err));
         child.stdin?.on('error',()=>{});
         child.stdin?.end(input);
     });
 }
-async function run(source,input,signal,progress) {
+async function run(source,input,signal,progress,here=__dirname,strict=false) {
+    const file = path.join(here,'main.rs');
+    const cache = path.join(here,'.runtime');
+    const exe = path.join(cache,'program'+suffix);
+    const receipt = path.join(cache,'build.json');
     if (!fs.lstatSync(file).isFile() || fs.readFileSync(file,'utf8')!==source) throw Error('源码已变化，请重新打开并检查。');
     if (!fs.existsSync(cache)) fs.mkdirSync(cache);
     if (!fs.lstatSync(cache).isDirectory()) throw Error('缓存目录不可用。');
     for (const p of [exe,receipt]) if (fs.existsSync(p) && !fs.lstatSync(p).isFile()) throw Error('缓存路径异常。');
     const tool = compiler();
-    const key = hash(source+'\0'+await invoke(tool,['-vV'],'',signal));
+    const key = hash(source+'\0'+await invoke(tool,['-vV'],'',signal,here));
     let saved;
     try { saved=JSON.parse(fs.readFileSync(receipt,'utf8')); } catch {}
     if (saved?.key!==key || !fs.existsSync(exe) || saved.digest!==hash(fs.readFileSync(exe))) {
@@ -39,16 +39,16 @@ async function run(source,input,signal,progress) {
         const temp=fs.mkdtempSync(path.join(cache,'build-'));
         try {
             const target=path.join(temp,'program'+suffix);
-            await invoke(tool,['--edition=2021','-O','--crate-name','studio_tool','-','-o',target],source,signal);
+            await invoke(tool,['--edition=2021','-O','--crate-name','studio_tool','-','-o',target],source,signal,here);
             fs.renameSync(target,exe);
             fs.writeFileSync(receipt,JSON.stringify({key,digest:hash(fs.readFileSync(exe))}));
         } finally { fs.rmSync(temp,{recursive:true,force:true}); }
     }
     signal.throwIfAborted();
     progress('正在运行…');
-    return invoke(exe,[],input,signal);
+    return invoke(exe,[],input,signal,here,strict);
 }
-if (typeof window==='undefined') module.exports={run};
+if (typeof window==='undefined') module.exports={run,compiler};
 else {
     window.exports={main:{mode:'none',args:{enter(){},search(a,b,setList){setList([])},select(){}}}};
     let task;

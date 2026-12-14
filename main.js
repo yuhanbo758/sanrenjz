@@ -2307,10 +2307,12 @@ ipcMain.handle('studio:request', async (event, op, request = {}) => {
         event.senderFrame.url !== require('url').pathToFileURL(path.join(__dirname,'index.html')).href) return {error:'仅限应用主界面使用。'};
     const progress = value => { if (!sender.isDestroyed()) sender.send('studio:progress',op,value); };
     try {
+        if (op === 'cancel') studioService?.cancelCheck();
         if (op === 'stop-workflow') { activeWorkflow?.abort(); studioService?.stop(); return {}; }
         if (/^(draft|flow)-/.test(op)) {
             studioService ||= require(path.join(hostModules,'studio-service.js')).createStudioService({
                 host:mergedHost,manager:()=>pluginManager,assistant,dialog,window:()=>mainWindow,
+                backups:path.join(app.getPath('userData'),'studio-backups'),
                 assets:path.join(__dirname,'assets'),icons:path.join(app.isPackaged?process.resourcesPath:__dirname,'build'),
                 notify:jobs=>sendRendererEvent('studio:jobs',jobs),exclusive:exclusiveWorkflow
             });

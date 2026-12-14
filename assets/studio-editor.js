@@ -141,27 +141,59 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
     ipc.on('studio:progress',(_,op,value)=>{if(running && op==='flow-run') el('log').textContent=value;});
     function preview(d) {
         const python=d.kind==='python',rust=d.kind==='rust';
-        const card=bubble('assistant',d.name+' · '+(python?'Python 程序':'效率工具')+'\n'+d.description+
+        const card=bubble('assistant',d.name+' · '+(python?'Python 程序':rust?'Rust 程序':'效率工具')+'\n'+d.description+
             '\n'+(python||rust?'本机代码可以访问文件和系统，请核对后再运行。':'仅在信任下方源码时安装。'));
+        if (d.check) node('p',card,(d.repaired?'已自动修复并复查 · ':'')+d.check.label);
+        if (d.before) {
+            if (d.changes) {
+                node('p',card,'原生页面具有本机权限，更新插件可能覆盖本地改动。请核对每处变化。');
+                for (const change of d.changes) node('pre',card,'− '+change.from+'\n＋ '+change.to);
+            }
+            const previous=node('details',card);
+            node('summary',previous,'修改前 · '+d.before.length+' 字符');
+            node('pre',previous,d.before);
+        }
         const detail=node('details',card);
         node('summary',detail,'查看源码 · '+(python?'main.py':rust?'main.rs':'index.html'));
         node('pre',detail,d.source);
-        const install=button(card,'确认安装到'+(python?' Python 程序':'效率工具'),async()=>{
+        if (d.check?.blocked) return;
+        const install=button(card,d.id?'备份并应用修改':'确认安装到'+(python?' Python 程序':rust?' Rust 程序':'效率工具'),async()=>{
             install.disabled=true;
-            const result=await call('draft-install',{token:d.token});
+            let result;
+            try { result=await call('draft-install',{token:d.token}); }
+            catch(e) {install.disabled=false;throw e;}
             install.remove();
-            node('p',card,'已安装 · '+result.folder);
+            node('p',card,(result.updated?'已备份并更新 · ':'已安装 · ')+result.folder);
+            if (result.updated && el('mode').value==='edit') await window.studio.targets(result.id);
             button(card,'打开 '+d.name,async()=>{
                 const r=await ipc.invoke('unified:run',result.id);
                 if (!r.success) throw Error(r.error||'请在程序页检查运行环境与依赖。');
             });
+            button(card,'继续修改',()=>window.studio.edit(result.id));
             await loadPlugins(true);
         });
     }
-    el('rust').onclick=perform(async()=>{
-        const d=await call('draft-rust');
-        if (!d.canceled) {page('chat');preview(d);}
-    });
+    el('rust').onclick=async()=>{
+        const dialog=document.getElementById('rust-import');
+        try {
+            const d=await call('draft-rust');
+            if (d.canceled) return;
+            document.getElementById('rust-name').textContent=d.name;
+            document.getElementById('rust-source').textContent=d.source;
+            dialog.returnValue='';
+            dialog.onclose=async()=>{
+                document.getElementById('rust-source').textContent='';
+                if (dialog.returnValue!=='save') return;
+                try {
+                    await call('draft-install',{token:d.token});
+                    document.getElementById('search-box').value='';
+                    await loadPlugins(true);
+                    showNotification('已添加 Rust 程序','双击卡片即可编译运行。','success');
+                } catch (e) {showNotification('添加失败',e.message,'error');}
+            };
+            dialog.showModal();
+        } catch(e) {showNotification('添加失败',e.message,'error');}
+    };
     files([]);
     return {refresh,preview,plan:flow=>{
         const item=bubble('assistant','待确认 · '+flow.name+'\n'+flow.steps.map(label).join(' → '));

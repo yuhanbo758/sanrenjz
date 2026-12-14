@@ -1,4 +1,9 @@
-.engine-nav {display:flex;align-items:center;gap:8px;padding:6px 18px;min-height:42px;box-sizing:border-box}
+#rust-toolbar:not([hidden]) {display:flex;align-items:center;flex-wrap:wrap;margin:12px 24px 4px;gap:12px;padding:16px;background:white;border-radius:12px;border:1px solid #dfe7f0}
+#rust-toolbar small {color:#506582}
+#rust-toolbar button {padding:8px 14px;font:inherit;border-radius:8px;border:1px solid #b6cde5;background:#eff6ff;color:#155cae;cursor:pointer}
+#rust-toolbar #studio-rust {background:#1363b4;color:white}
+#rust-source,#studio-existing-source {overflow:auto;max-height:34vh;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.engine-nav {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 18px;min-height:42px;box-sizing:border-box}
 .engine-tab,.engine-nav button,#merge-python button,dialog.merge-dialog button {font:inherit;cursor:pointer;border:1px solid #d9e2ed;border-radius:7px;padding:8px 14px;background:#fff;color:#233750}
 .engine-nav button {height:30px;min-height:30px;padding:4px 12px;font-size:13px;line-height:20px;box-sizing:border-box;flex-shrink:0;white-space:nowrap}
 .engine-nav [hidden] {display:none!important}
@@ -192,7 +197,7 @@ body {font-family:'Segoe UI','Microsoft YaHei UI','Microsoft YaHei',system-ui,sa
     .python-candidate-card>button {margin-left:auto}
     #settings-modal .plugin-manager-filters {top:-16px}
 }
-.engine-nav + #plugins-container[hidden], #market-view[hidden] {display:none}
+#plugins-container[hidden], #market-view[hidden] {display:none}
 #market-view {flex:1;min-height:0;overflow:auto}
 #market-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 24px 0;color:#475569;font-size:13px}
 #market-toolbar {flex-wrap:wrap}

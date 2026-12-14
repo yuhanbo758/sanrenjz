@@ -4,7 +4,6 @@
     <button id="studio-flow-tab" aria-pressed="false">图片工作流</button>
     <button id="studio-editor-tab" aria-pressed="false">工作流编辑器</button>
     <button id="studio-market-tab" aria-pressed="false">模板市场</button>
-    <button id="studio-rust">添加 Rust 单文件</button>
     <hr>
     <label>处理引擎<select id="studio-engine"><option value="codex">Codex CLI</option><option value="opencode">OpenCode CLI</option></select></label>
     <div class="studio-line"><small id="studio-version">尚未检测</small><button id="studio-refresh">刷新</button></div>
@@ -24,6 +23,7 @@
         <p>选好模式，描述想解决的问题。</p>
         <button data-mode="tools" data-example="做一个文本整理工具，支持去重、删除空行和字数统计。">生成效率工具</button>
         <button data-mode="python" data-example="做一个可以在摄氏度和华氏度之间换算的桌面小程序。">生成 Python 程序</button>
+        <button data-mode="rust" data-example="生成一个单文件 Rust 程序，把输入的英文转为大写并统计行数。">生成 Rust 程序</button>
         <button data-mode="plan" data-example="把一批图片缩放到 1200 像素，转为 WebP，再校验副本。">AI 选择插件</button>
         <button data-example="请解释这段 Python 报错并给出修改建议。">分析报错</button>
         <button data-example="图片等比缩放到宽度 1200 像素，转 WebP，质量 85，按顺序编号，另存到新文件夹。" data-plan>生成图片工作流</button>
@@ -32,9 +32,23 @@
         <div class="studio-line">
             <select id="studio-mode" aria-label="对话模式">
                 <option value="chat">对话问答</option><option value="tools">生成效率工具</option><option value="python">生成 Python 程序</option>
+                <option value="rust">生成 Rust 程序</option><option value="edit">修改已有插件</option>
                 <option value="plan">AI 选择插件并编排</option><option value="image">生成图片工作流</option>
             </select><small id="studio-mode-help"></small>
         </div>
+        <div id="studio-existing" hidden>
+            <div class="studio-line"><select id="studio-target" aria-label="要修改的插件"></select>
+                <button id="studio-test">本地检查</button><button id="studio-undo">恢复上一版</button></div>
+            <details><summary>查看将发送的入口源码</summary><pre id="studio-existing-source"></pre></details>
+            <details id="studio-sample" hidden><summary>输入样例，验证插件输出</summary>
+                <div class="studio-line"><input id="studio-sample-in" maxlength="1000" placeholder="输入文本" aria-label="输入样例">
+                <input id="studio-sample-out" maxlength="1000" placeholder="期望结果（选填）" aria-label="期望结果">
+                <button id="studio-sample-run">试运行已安装版</button></div>
+                <pre id="studio-sample-result"></pre>
+            </details>
+            <small id="studio-diagnostic" role="status"></small>
+        </div>
+        <label id="studio-retry-label" hidden><input type="checkbox" id="studio-retry" checked> 检查失败时自动请求一次修复（可能计费）</label>
         <textarea id="studio-input" rows="3" maxlength="10000" placeholder="输入问题，Ctrl + Enter 发送" aria-label="聊天内容"></textarea>
         <div class="studio-line">
 

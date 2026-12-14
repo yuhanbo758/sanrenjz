@@ -5,8 +5,8 @@ const flows = require('./studio-flows');
 const {createStudioPlugins,readObject} = require('./studio-plugins');
 const {checkFiles} = require('./file-actions');
 
-function createStudioService({host,manager,assistant,assets,icons,dialog,window,notify,exclusive}) {
-    const plugins=createStudioPlugins({host,assistant,assets,icons});
+function createStudioService({host,manager,assistant,assets,icons,backups,dialog,window,notify,exclusive}) {
+    const plugins=createStudioPlugins({host,manager,assistant,assets,icons,backups});
     const triggers=flows.createTriggers(notify);
     const pick=async(title,properties,filters)=>{
         const r=await dialog.showOpenDialog(window(),{title,properties,filters});
@@ -17,8 +17,43 @@ function createStudioService({host,manager,assistant,assets,icons,dialog,window,
     })).response===1;
     let activeAI=false;
     async function handle(op,r,progress) {
-        if (op==='draft-create') return plugins.generate(r);
+        if (op==='draft-list') return {items:await plugins.list()};
+        if (op==='draft-read') return plugins.preview(r.id);
+        if (op==='draft-test') return {check:await plugins.test(r.id)};
+        if (op==='draft-sample') {
+            const p=await plugins.preview(r.id);
+            if (p.digest!==r.digest) throw Error('代码已更改，请重新选择程序。');
+            if (!await confirm('试运行已安装的“'+p.name+'”？','会执行程序代码。Python 和 Rust 拥有本机权限，请仅运行可信程序。本次不调用 AI。','试运行')) return {canceled:true};
+            return exclusive(signal=>require('./workflow-protocol').processStep({host,assets,id:r.id,text:r.text,files:[],signal}));
+        }
+        if (op==='draft-undo') {
+            if (!await confirm('恢复上次修改前的源码？','仅替换该插件的入口文件，保留配置和辅助文件。','恢复')) return {canceled:true};
+            return plugins.restore(r.id);
+        }
+        if (op==='draft-create') {
+            if (r.id) {
+                const p=await plugins.preview(r.id);
+                if (p.digest!==r.digest) throw Error('源码已变化，请重新预览。');
+                if (!await confirm('将“'+p.name+'”的入口源码发给所选模型？','请先检查代码中不含密钥或隐私信息。只发送入口源码和修改要求。原生插件可能拥有系统权限。启用自动修复时最多再请求一次。','发送并修改')) return {canceled:true};
+            }
+            return plugins.generate(r);
+        }
         if (op==='draft-clear') {plugins.clear();return {};}
+        if (op==='draft-launch') {
+            // 只有主窗口的明确运行手势走此入口。自启动、浏览和导入仍只允许展示界面。
+            const item=(await host.list(false)).find(p=>p.id===r.id && p.studioKind==='rust');
+            if (!item) throw Error('Rust 程序已移除。');
+            const result=await host.run(item.id);
+            if (!result.success) throw Error(result.error||'未能打开程序。');
+            const win=manager().pluginWindows.get(item.name);
+            if (!win) throw Error('未能定位 Rust 程序窗口。');
+            await require('./plugin_runtime/plugin-window-ready').waitForPluginWindowReady(win.webContents);
+            const url=require('url').pathToFileURL(path.join(item.path,'index.html')).href;
+            if (win.webContents.getURL()!==url || !await win.webContents.executeJavaScript(
+                "(()=>{const b=document.getElementById('start');if(!b?.onclick||b.disabled)return false;b.click();return true;})()"))
+                throw Error('启动入口不可用或程序正在运行。');
+            return {success:true};
+        }
         if (op==='draft-rust') {
             const file=await pick('选择可信的 Rust 单文件程序',['openFile'],[{name:'Rust',extensions:['rs']}]);
             return file?plugins.rust(file):{canceled:true};
@@ -87,7 +122,7 @@ function createStudioService({host,manager,assistant,assets,icons,dialog,window,
             const prompt=flow.steps.filter(s=>s.id==='ai').map(s=>s.prompt).join('\n');
             if (!await confirm('执行工作流？',labels+'\n文件数量 '+files.length+
                 (ai?'\n文字和以下指令会发送到所选模型，可能计费。\n'+prompt:'')+
-                '\n插件按顺序启动，不等待窗口关闭。Python 可访问本机及修改交给它的文件。','确认执行')) return {canceled:true};
+                '\n插件按顺序启动，不等待窗口关闭。处理步骤会读取当前文字或文件，Python 和 Rust 拥有本机权限。','确认执行')) return {canceled:true};
             const needsOutput=flow.steps.some(s=>['image','copy','save-text'].includes(s.id));
             const parent=needsOutput?await output():null;
             if (needsOutput && !parent) return {canceled:true};
@@ -95,9 +130,9 @@ function createStudioService({host,manager,assistant,assets,icons,dialog,window,
                 activeAI=true;
                 return assistant.handle(...args).finally(()=>{activeAI=false;});
             }};
-            return flows.execute({flow,rows,host,manager:manager(),assistant:model,request:{...r,paths:files},parent,signal,progress});
+            return flows.execute({flow,rows,host,assets,manager:manager(),assistant:model,request:{...r,paths:files},parent,signal,progress});
         });
     }
-    return {handle,stop:()=>{if (activeAI) assistant.stop();},close:()=>{triggers.close();plugins.clear();}};
+    return {handle,cancelCheck:plugins.stop,stop:()=>{if (activeAI) assistant.stop();},close:()=>{triggers.close();plugins.stop();plugins.clear();}};
 }
 module.exports={createStudioService};

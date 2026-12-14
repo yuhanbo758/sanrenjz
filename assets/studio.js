@@ -19,6 +19,7 @@
         } catch { status.textContent='无法保存偏好，原记录已保留。'; }
     };
     if (prefs.engine==='opencode') engine.value='opencode';
+    let existing=null, selection=0;
     let messages = [], paths = [], ready = false, initialized = false, busy = false, running = false, revision = 0;
     async function call(op, data={}) {
         const result = await ipc.invoke('studio:request',op,{engine:engine.value,...data});
@@ -37,14 +38,16 @@
         call('draft-clear').catch(()=>{}); messages = []; history.replaceChildren(); el('welcome').hidden=false;
     }
     function buttons() {
-        for (const id of ['engine','model','refresh','install','connect','clear','mode','input','find','rust']) el(id).disabled = busy;
-        el('send').disabled = busy || !ready || !model.value;
+        for (const id of ['engine','model','refresh','install','connect','clear','mode','input','find','target','test','undo','retry','sample-run']) el(id).disabled = busy;
+        el('send').disabled = busy || !ready || !model.value || (el('mode').value==='edit'&&!existing);
+        el('test').disabled=busy||!existing;
+        el('undo').disabled=busy||!existing?.undo;
     }
     async function task(op, action) {
         if (busy) return;
-        busy = true; buttons();
-        el('stop').hidden = !['chat','install'].includes(op);
-        status.textContent = ({status:'正在检测本机 CLI…',models:'正在读取已连接模型…',chat:'正在等待回复…',install:'等待确认并下载安装…'})[op];
+        busy = true; buttons();el('stop').dataset.task=op;
+        el('stop').hidden = !['chat','install','check','sample'].includes(op);
+        status.textContent = ({status:'正在检测本机 CLI…',models:'正在读取已连接模型…',chat:'正在等待回复…',check:'正在检查…',sample:'正在试运行…',restore:'等待确认恢复…',install:'等待确认并下载安装…'})[op];
         try { await action(); }
         catch (error) { status.textContent=error.message; }
         finally { busy=false; el('stop').hidden=true; buttons(); }
@@ -84,7 +87,7 @@
     el('refresh').onclick=()=>refresh();
     el('connect').onclick=()=>refresh('models');
     el('install').onclick=()=>refresh('install');
-    el('stop').onclick=()=>call('cancel');
+    el('stop').onclick=()=>call(el('stop').dataset.task==='sample'?'stop-workflow':'cancel');
     el('providers').onclick=async()=>{
         try {
             const result = await ipc.invoke('unified:run','tools:sanrenjz.tools-ai',{features:[]});
@@ -97,12 +100,73 @@
     const editor=window.createStudioEditor({el,call,ipc,page,bubble,suggestion,model,status});
     for (const id of ['market','editor']) el(id+'-tab').onclick=()=>page(id);
     const mode=el('mode');
-    mode.onchange=()=>{
+    async function selectTarget() {
+        const ticket=++selection;
+        existing=null;buttons();
+        el('existing-source').textContent=el('diagnostic').textContent='';
+        el('sample').hidden=true;el('sample-result').textContent='';
+        el('sample-in').value=el('sample-out').value='';
+        const id=el('target').value;
+        if (!id) {el('diagnostic').textContent='可修改效率工具 HTML、Rust 和 Python 明文入口。';return;}
+        try {
+            const data=await call('draft-read',{id});
+            if (ticket!==selection) return;
+            existing={...data,sample:el('target').selectedOptions[0].dataset.sample==='true',undo:el('target').selectedOptions[0].dataset.undo==='true'};
+            el('existing-source').textContent=data.source;
+            el('sample').hidden=!existing.sample;
+            el('diagnostic').textContent='检查仅在本地进行。发送修改需求时，所选模型会收到这份入口源码。';
+        } catch(e) {if (ticket===selection) el('diagnostic').textContent=e.message;}
+        buttons();
+    }
+    async function targets(id) {
+        const ticket=++selection;
+        existing=null;buttons();
+        try {
+            const {items}=await call('draft-list');
+            if (ticket!==selection) return;
+            el('target').replaceChildren(new Option('选择要修改的插件',''));
+            for (const p of items) {
+                const option=new Option(({page:'原生页面',tools:'效率工具',python:'Python',rust:'Rust'})[p.kind]+' · '+p.name,p.id);
+                option.title=p.id;option.dataset.undo=String(p.undo);option.dataset.sample=String(p.sample);
+                el('target').add(option);
+            }
+            el('target').value=id||'';
+            await selectTarget();
+        } catch(e) {status.textContent=e.message;}
+    }
+    el('target').onchange=selectTarget;
+    el('test').onclick=()=>task('check',async()=>{
+        status.textContent='正在检查入口…';
+        const {check}=await call('draft-test',{id:existing.id});
+        status.textContent=el('diagnostic').textContent=check.error||check.label;
+        if (check.error) input.value='请修复这个问题并保留原有功能。'+check.error;
+    });
+    el('sample-run').onclick=()=>task('sample',async()=>{
+        const text=el('sample-in').value,expected=el('sample-out').value;
+        const result=await call('draft-sample',{id:existing.id,digest:existing.digest,text});
+        if (result.canceled) {status.textContent='已取消。';return;}
+        const failed=expected && expected!==result.text;
+        status.textContent=failed?'输出不一致，请核对修复要求。':expected?'样例通过':'试运行结束';
+        el('sample-result').textContent=status.textContent+'\n'+result.text;
+        if (failed) input.value='请修复输入 '+JSON.stringify(text)+' 时的结果，应输出 '+JSON.stringify(expected)+'。保留其他功能。';
+    });
+    el('undo').onclick=()=>task('restore',async()=>{
+        const id=existing.id;
+        const r=await call('draft-undo',{id});
+        if (r.updated) {await targets(id);status.textContent='已恢复上一个版本。';}
+        else status.textContent='已取消。';
+    });
+    mode.onchange=(event,id)=>{
+        el('existing').hidden=mode.value!=='edit';
+        el('find').hidden=mode.value!=='chat';
+        el('retry-label').hidden=!['tools','python','rust','edit'].includes(mode.value);
+        if (mode.value==='edit') targets(id);
+        else {selection++;existing=null;el('existing-source').textContent='';buttons();}
         el('mode-help').textContent=({chat:'',tools:'离线 HTML 工具 · 先预览再安装',python:'标准库 Tkinter 窗口 · 先预览再安装',
-            plan:'向所选模型发送可见插件和操作名称',image:'生成可修改的图片步骤'})[mode.value];
-        el('send').textContent=mode.value==='chat'?'发送':'生成';
+            rust:'标准库 Rust · 本机编译检查',edit:'备份后更新，可恢复上一版',plan:'向所选模型发送可见插件和操作名称',image:'生成可修改的图片步骤'})[mode.value];
+        el('send').textContent=mode.value==='chat'?'发送':mode.value==='edit'?'生成修改稿':'生成';
         input.placeholder=({chat:'输入问题，Ctrl + Enter 发送',tools:'例如：制作一个文本行去重和统计工具',python:'例如：生成一个带清空按钮的单位换算器',
-            plan:'例如：把图片缩放到 1200 像素，转成 WebP 再校验',image:'描述宽度、格式和编号规则'})[mode.value];
+            rust:'例如：统计输入文字的行数和单词数',edit:'描述要修改的功能，或先点本地检查',plan:'例如：把图片缩放到 1200 像素，转成 WebP 再校验',image:'描述宽度、格式和编号规则'})[mode.value];
     };
     function example(button) {
         if (busy && !el('stop').hidden) return;
@@ -165,13 +229,18 @@
             const next=plan ? [user] : [...messages.slice(-14),user];
             const item=bubble('user',content);
             try {
-                if (['tools','python','plan'].includes(kind)) {
-                    const request={kind,route:model.value,messages:[user]};
+                if (['tools','python','rust','edit','plan'].includes(kind)) {
+                    const request={kind,route:model.value,messages:[user],repair:el('retry').checked};
+                    if (kind==='edit') Object.assign(request,{id:existing.id,digest:existing.digest});
                     if (kind==='plan') {
                         await editor.refresh();
                         status.textContent='正在编排…';
                         editor.plan((await call('flow-plan',request)).flow);
-                    } else editor.preview(await call('draft-create',request));
+                    } else {
+                        const d=await call('draft-create',request);
+                        if (d.canceled) {item.remove();status.textContent='已取消。';return;}
+                        editor.preview(d);
+                    }
                     input.value='';status.textContent='';
                     return;
                 }
@@ -280,5 +349,11 @@
         if (op==='install') status.textContent='已下载 '+n+' MB';
         if (op==='run') el('result').textContent='已转换 '+n+' / '+paths.length;
     });
-    window.studio={open:()=>{if (!initialized) {initialized=true;refresh();}}};
+    function openMode(value,id) {
+        if (busy && !el('stop').hidden) return;
+        document.querySelector('[data-engine=studio]').click();
+        page(false);mode.value=value;mode.onchange(null,id);input.focus();
+    }
+    document.getElementById('rust-generate').onclick=()=>openMode('rust');
+    window.studio={open:()=>{if (!initialized) {initialized=true;refresh();}},edit:id=>openMode('edit',id),targets};
 })();

@@ -343,6 +343,9 @@ class PluginManager {
                     version: pluginConfig.version || '1.0.0',
                     author: pluginConfig.author || '未知',
                     category: pluginConfig.category || '工具',
+                    studioKind: pluginConfig.studioFrame===true?'tools':
+                        (pluginConfig.studioKind==='rust'||(pluginConfig.category==='Rust' && entry.folder.startsWith('studio-') && fs.existsSync(path.join(entry.path,'main.rs'))))?'rust':undefined,
+                    workflow: pluginConfig.workflow,
                     path: entry.path,
                     iconPath: entry.iconPath,
                     main: pluginConfig.main || 'index.html',

@@ -285,9 +285,13 @@ async function runSmoke({ root = path.resolve(__dirname, '..'), platform, arch, 
             record(await evaluate("typeof window.fileDrop?.present==='function' && !!document.querySelector('.dashboard-star')"), 'packaged-dashboard-and-file-actions');
             stage = 'studio';
             record(await evaluate("typeof window.studio?.open==='function' && document.querySelectorAll('#studio-steps section').length===4 && document.querySelectorAll('#studio-engine option').length===2"),'packaged-ai-workflow-ui');
-            record(await evaluate("['skills/electron-plugin-developer/SKILL.md','skills/python-gui-plugin-generator/SKILL.md','rust/index.html','rust/preload.js'].every(file=>require('fs').existsSync(require('path').join(avatarDocumentDirectory,'assets',file))) && document.querySelectorAll('#studio-mode option').length===5"),'packaged-plugin-skills');
+            record(await evaluate("['skills/electron-plugin-developer/SKILL.md','skills/python-gui-plugin-generator/SKILL.md','skills/rust-plugin-generator/SKILL.md','rust/index.html','rust/preload.js'].every(file=>require('fs').existsSync(require('path').join(avatarDocumentDirectory,'assets',file))) && document.querySelectorAll('#studio-mode option').length===7 && !!document.querySelector('[data-engine=rust]')"),'packaged-plugin-skills');
             const studioList = await evaluate("require('electron').ipcRenderer.invoke('studio:request','flow-list',{})");
             record(studioList.gallery?.length>=4 && studioList.rows.some(r=>r.id==='image') && !studioList.jobs.length,'packaged-workflow-catalog');
+            await evaluate("document.querySelector('[data-engine=rust]').click();true");
+            record(await evaluate("!document.getElementById('rust-toolbar').hidden && !!document.querySelector('#open-plugin-dialog [data-kind=rust-file]') && document.querySelectorAll('#plugins-container [data-engine=rust]').length===0"),'packaged-rust-menu');
+            const editable = await evaluate("require('electron').ipcRenderer.invoke('studio:request','draft-list',{})");
+            record(editable.items?.some(item=>item.kind==='python') && editable.items.some(item=>item.kind==='page') && editable.items.every(item=>!item.source),'packaged-editable-entries');
             const sample = path.join(layout.resources,'build','icon.png');
             const plan = await evaluate("require('electron').ipcRenderer.invoke('studio:request','preview',{settings:{width:1200,format:'webp',quality:85,prefix:'',number:true},paths:"+JSON.stringify([sample])+"})");
             record(plan.rows?.[0]?.after==='001-icon.webp','packaged-image-workflow-preview');

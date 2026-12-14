@@ -63,8 +63,9 @@ assistant.createAssistant=options=>{
     instance.handle=async(op,r,progress,instruction)=>{
         if (op!=='chat'||!instruction) return original(op,r,progress,instruction);
         if (instruction.includes('可选项')) return {text:JSON.stringify({name:'测试组合',steps:[{index:0},{index:1}]})};
+        if (instruction.includes('Rust 程序生成')) return {text:JSON.stringify({name:'测试程序',keywords:['Rust'],description:'样例',source:'fn main(){print!("new-version");}'})};
         const kind=instruction.includes('Tkinter')?'python':'tools';
-        const source=kind==='tools'?'<main><input id="c"><button id="convert">换算</button><p id="result"></p></main><script>convert.onclick=()=>result.textContent=c.value*1.8+32</script>':'import tkinter as tk\\ntk.Tk().mainloop()';
+        const source=kind==='tools'?'<main><input id="c"><button id="convert">换算</button><p id="result"></p></main><script>convert.onclick=()=>result.textContent=c.value*1.8+32</script>':'import tkinter as tk\ntk.Tk().mainloop()';
         return {text:JSON.stringify({name:'摄氏转华氏',keywords:['换算'],description:'换算温度',source})};
     };
     return instance;
@@ -173,7 +174,7 @@ require('../main');
     const studioRequest = ipcMain._invokeHandlers.get('studio:request');
     ipcMain.removeHandler('studio:request');
     ipcMain.handle('studio:request', (event,op,data)=>{
-        if (event.sender===previewSender && ['status','preview'].includes(op)) {
+        if (event.sender===previewSender && ['status','preview','draft-list','draft-read'].includes(op)) {
             return run("require('electron').ipcRenderer.invoke('studio:request',"+JSON.stringify(op)+","+JSON.stringify(data)+")");
         }
         if (op==='status' && !process.env.SJZ_DESK_PREVIEW) return {version:'test',source:'隔离',models:[]};
@@ -249,15 +250,33 @@ require('../main');
         const rs=path.join(root,'测试.rs');
         fs.writeFileSync(rs,'fn main() { println!("rust-test-{}", 7 * 9); }');
         dialog.showOpenDialog=async()=>({canceled:false,filePaths:[rs]});
+        await run("document.querySelector('[data-engine=rust]').click();true");
         await ui('rust');
-        await until(()=>run("document.querySelector('#studio-history article:last-child').textContent.includes('main.rs')"),'Rust 预览');
-        await install();
-        await run("document.querySelector('#studio-history article:last-child button').click();true");
+        await until(()=>run("document.getElementById('rust-import').open"),'Rust 导入预览');
+        await run("document.querySelector('#rust-import [value=save]').click();true");
+        await until(()=>run("!!document.querySelector('.plugin-card[data-engine=rust]')"),'Rust 菜单');
+        assert(!manager.pluginWindows.has('Rust 测试'));
+        await run("document.querySelector('.plugin-card[data-engine=rust]').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));true");
         await until(()=>manager.pluginWindows.has('Rust 测试'),'Rust 窗口');
         const rust=manager.pluginWindows.get('Rust 测试').webContents;
-        await until(()=>rust.executeJavaScript("!!document.getElementById('start')?.onclick"),'Rust 启动入口');
-        const output=await rust.executeJavaScript("document.getElementById('start').onclick().then(()=>document.getElementById('output').textContent)");
-        assert.match(output,/rust-test-63/);
+        await until(()=>rust.executeJavaScript("document.getElementById('output')?.textContent.includes('rust-test-63')"),'双击直接运行');
+        await run("document.querySelector('.plugin-card[data-engine=rust] .studio-edit').click();true");
+        await until(()=>run("document.getElementById('studio-existing-source').textContent.includes('rust-test')"),'Rust 源码');
+        await ui('test');
+        await until(()=>run("document.getElementById('studio-diagnostic').textContent.includes('编译和链接通过')"),'Rust 检查');
+        manager.pluginWindows.get('Rust 测试').destroy();
+        await until(()=>!manager.pluginWindows.has('Rust 测试'),'关闭测试窗口');
+        dialog.showMessageBox=async()=>({response:1});
+        await ui('sample-run');
+        await until(()=>run("document.getElementById('studio-sample-result').textContent.includes('rust-test-63')"),'试运行回执');
+        await ui('input',"value='改为输出 new-version'");
+        await ui('send');
+        await until(()=>run("!!document.querySelector('#studio-history article:last-child button')"),'编辑草稿');
+        await run("document.querySelector('#studio-history article:last-child button').click();true");
+        await until(()=>run("!document.getElementById('studio-undo').disabled && document.getElementById('studio-existing-source').textContent.includes('new-version')"),'应用修改');
+        await ui('undo');
+        await until(()=>run("document.getElementById('studio-existing-source').textContent.includes('rust-test') && !document.getElementById('studio-send').disabled"),'恢复旧版');
+        await ui('chat-tab');
     }
     await sendMode('plan');
     await run("document.querySelector('#studio-history article:last-child button').click();true");
@@ -283,6 +302,14 @@ require('../main');
         await until(()=>previewSender.executeJavaScript("!document.getElementById('studio-send').disabled"),'预览引擎');
         await delay(250);
         fs.writeFileSync(path.join(project,'dist/studio-chat.png'),(await preview.webContents.capturePage()).toPNG());
+        if (process.env.SJZ_RUST_TEST) {
+            await previewSender.executeJavaScript("document.querySelector('[data-engine=rust]').click();true");
+            await delay(300);
+            fs.writeFileSync(path.join(project,'dist/studio-rust.png'),(await preview.webContents.capturePage()).toPNG());
+            await previewSender.executeJavaScript("document.querySelector('.plugin-card[data-engine=rust] .studio-edit').click();true");
+            await delay(500);
+            fs.writeFileSync(path.join(project,'dist/studio-edit.png'),(await preview.webContents.capturePage()).toPNG());
+        }
         preview.webContents.send('studio:files',[image,image2]);
         await delay(400);
         assert(await previewSender.executeJavaScript("document.getElementById('studio').getBoundingClientRect().right<=document.documentElement.clientWidth"));
