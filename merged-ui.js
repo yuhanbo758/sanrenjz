@@ -25,8 +25,7 @@
     open.querySelectorAll('[data-kind]').forEach(button => button.onclick = () => busy(button, async () => {
         if (button.dataset.kind==='rust-file') {
             open.close();
-            document.querySelector('[data-engine=rust]').click();
-            document.getElementById('studio-rust').click();
+            await window.studio.importRust();
             return;
         }
         const result = await ipc.invoke('unified:import', button.dataset.kind);
@@ -39,7 +38,6 @@
         const market = currentEngine === 'market';
         const dashboard = currentEngine === 'dashboard';
         const studio = currentEngine === 'studio';
-        document.getElementById('rust-toolbar').hidden = currentEngine!=='rust';
         document.getElementById('studio').hidden = !studio;
         document.getElementById('plugins-container').hidden = market || dashboard || studio;
         document.getElementById('dashboard').hidden = !dashboard;
@@ -113,6 +111,54 @@
             <div class="settings-secondary-actions"><button type="button" id="python-manage-plugins">管理 py程序插件</button><button type="button" id="python-all-logs">运行日志</button><button type="button" id="migration-open">导入旧应用数据</button></div>
         </section>`;
     document.querySelector('.settings-main').appendChild(pane);
+    const rustTab = pythonTab.cloneNode(false);
+    rustTab.id = 'rust-settings-tab';
+    rustTab.textContent = 'Rust 环境';
+    rustTab.dataset.target = 'merge-rust';
+    rustTab.setAttribute('aria-controls', 'merge-rust');
+    sidebar.appendChild(rustTab);
+    const rustPane = document.createElement('div');
+    rustPane.id = 'merge-rust';
+    rustPane.className = 'settings-tab-content';
+    rustPane.setAttribute('role', 'tabpanel');
+    rustPane.setAttribute('aria-labelledby', rustTab.id);
+    rustPane.innerHTML = '<header class="settings-page-header"><h2>Rust 环境</h2><p class="card-description">从“打开插件”添加 .rs 文件。在“AI 与工作流”中生成或修改程序。</p></header>' +
+        '<section class="settings-card"><h3>当前工具链</h3><p id="rust-version">正在检测…</p><p id="rust-bin"></p><p id="rust-feedback" role="status"></p><div class="settings-secondary-actions"><button data-rust="status">环境诊断</button><button data-rust="system">使用系统环境</button><button data-rust="managed" hidden>使用已安装的独立环境</button></div></section>' +
+        '<section class="settings-card"><h3>添加运行环境</h3><p class="card-description">选择已有 rustc，或在独立目录安装稳定版 rustc 和 Cargo。系统 PATH 保持不变。Windows 还需要 C++ 生成工具和 Windows SDK。</p><div class="python-primary-actions"><button data-rust="select">选择 rustc</button><button data-rust="install">一键安装</button><button data-rust="cancel" hidden>停止操作</button></div></section>' +
+        '<section class="settings-card"><h3>程序依赖</h3><p class="card-description">打开 Rust 程序的“详情”，点击“依赖”管理 Cargo 包。切换环境后，请重新打开程序窗口。</p></section>';
+    pane.after(rustPane);
+    let rustBusy = false;
+    const feedback = document.getElementById('rust-feedback');
+    ipc.on('studio:progress', (_, op, value) => {
+        if (rustBusy && op.startsWith('draft-env-')) feedback.textContent = value;
+    });
+    async function rustAction(action) {
+        const invoke = op => ipc.invoke('studio:request', 'draft-env-' + op, {});
+        if (action === 'cancel') return invoke('cancel');
+        if (rustBusy) return;
+        rustBusy = true;
+        const stop = rustPane.querySelector('[data-rust=cancel]');
+        const controls = rustPane.querySelectorAll('button:not([data-rust=cancel])');
+        controls.forEach(b => b.disabled = true);
+        stop.hidden = false;
+        feedback.textContent = '正在检测工具链…';
+        try {
+            if (action !== 'status') {
+                const r = await invoke(action);
+                if (r.error) throw Error(r.error);
+                if (r.canceled) { feedback.textContent = '已取消。'; return; }
+            }
+            const info = await invoke('status');
+            if (info.error) throw Error(info.error);
+            document.getElementById('rust-version').textContent = info.version ? [info.version, info.cargoVersion || '未找到 Cargo'].join(' · ') : '未配置';
+            document.getElementById('rust-bin').textContent = info.rustc ? ({managed:'独立安装',system:'系统环境',custom:'自选目录'})[info.mode] + ' · ' + info.rustc : '';
+            feedback.textContent = info.issue || '编译和链接通过。';
+            rustPane.querySelector('[data-rust=managed]').hidden = !info.managed || info.mode === 'managed';
+        } catch (error) { feedback.textContent = error.message; }
+        finally { rustBusy = false; controls.forEach(b => b.disabled = false); stop.hidden = true; }
+    }
+    rustTab.onclick = () => { window.activateSettingsTab('merge-rust'); rustAction('status'); };
+    rustPane.querySelectorAll('[data-rust]').forEach(b => b.onclick = () => rustAction(b.dataset.rust));
     let environmentStatus = { configured: false, supportedInstall: process.platform === 'win32', installing: false };
     let environmentOperation = '';
     let cancelPending = false;
@@ -417,18 +463,26 @@
         } catch (error) { if (['PYTHON_UNCONFIGURED', 'PYTHON_INVALID'].includes(error.code)) openPythonSettings(); errorMessage(error); }
     };
     const details = modal('python-details-dialog', '程序详情', '<div id="python-details-content"></div>');
+    const detailActions = document.createElement('div');
+    detailActions.className = 'detail-actions';
+    details.querySelector('.dialog-top button').before(detailActions);
     window.showPythonDetails = p => {
         let text = '';
         if (p.detailFilePath) try { text = require('fs').readFileSync(p.detailFilePath, 'utf8'); } catch { }
-        document.getElementById('python-details-content').innerHTML = `<h3>${escape(p.name)}</h3><p>${escape(p.description)}</p><p>${escape(p.path)}</p><pre>${escape(text || '暂无说明文档。')}</pre>`; details.showModal();
+        const body = details.querySelector('#python-details-content');
+        body.innerHTML = `<div class="python-summary"><h1>${escape(p.name)}</h1><p>${escape(p.description)}</p><div class="python-path">${escape(p.path)}</div></div>
+            <article class="plugin-doc-content">${renderPluginMarkdown(text.trim() || '暂无说明文档。')}</article>`;
+        const heading = body.querySelector('article > h1:first-child');
+        if (heading?.textContent.trim() === p.name) heading.remove();
+        setDetailActions(detailActions, p, () => details.close());
+        details.showModal();
+        body.scrollTop = 0;
     };
     document.getElementById('plugins-container').addEventListener('click', event => {
         const card = event.target.closest('.plugin-card'); if (!card) return;
         const p = cachedPlugins?.find(p => p.id === card.dataset.pluginId);
         if (!p) return;
         if (event.target.closest('.rust-run')) return window.runUnifiedPlugin(p);
-        if (event.target.closest('.studio-deps')) return window.studio.dependencies(p.id);
-        if (event.target.closest('.studio-edit')) return window.studio.edit(p.id);
         if (p.engine !== 'python') return;
         if (event.target.closest('.py-run')) window.runUnifiedPlugin(p);
         if (event.target.closest('.py-stop')) call('unified:stop', p.id).then(refresh).catch(errorMessage);

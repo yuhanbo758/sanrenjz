@@ -263,12 +263,18 @@
       drawer.querySelector('[data-ai-close]').onclick = closeDrawer;
       drawer.querySelector('[data-ai-add]').onclick = () => editProvider('');
       drawer.querySelector('[data-ai-opencode]').onclick = syncOpenCode;
-      drawer.querySelector('[data-ai-cancel]').onclick = () => editProvider('');
-      drawer.querySelector('[data-ai-remove-key]').onclick = removeKey;
+      drawer.querySelector('[data-ai-cancel]').onclick = () => editProvider('', !!options.embedded);
+      drawer.querySelector('[data-ai-remove-key]').onclick = () => removeKey().catch(error => notify(error.message));
       drawer.querySelector('[data-ai-preset]').onchange = applyPreset;
       drawer.querySelector('[data-ai-test]').onclick = testConnection;
       drawer.querySelector('[data-ai-update-models]').onclick = updateModels;
-      drawer.querySelector('[data-ai-form]').onsubmit = saveProvider;
+      drawer.querySelector('[data-ai-form]').onsubmit = async event => {
+        const button = drawer.querySelector('.ai-provider-save');
+        button.disabled = true;
+        try { await saveProvider(event); }
+        catch (error) { notify(error.message || '保存失败，请重试'); }
+        finally { button.disabled = false; }
+      };
     }
 
     function mountSelector() {
@@ -440,13 +446,14 @@
       }
       const secretStates = await Promise.all(config.providers.map(provider => isOpenCodeProvider(provider) ? true : api.hasProviderSecret(provider.id)));
       list.innerHTML = config.providers.map((provider, index) => `
-        <div class="ai-provider-card" data-provider-id="${provider.id}">
+        <div class="ai-provider-card">
           <div class="ai-provider-card-top"><div class="ai-provider-card-main"><div class="ai-provider-card-name"></div><div class="ai-provider-card-url"></div></div><span class="ai-provider-status ${secretStates[index] ? '' : 'missing'}">${isOpenCodeProvider(provider) ? '使用 OpenCode 认证' : (secretStates[index] ? '密钥已保存' : '未保存密钥')}</span></div>
           <div class="ai-provider-models"></div>
           <div class="ai-provider-actions">${isOpenCodeProvider(provider) ? '<button type="button" data-sync>同步模型</button>' : '<button type="button" data-edit>编辑</button>'}<button type="button" class="danger" data-delete>删除</button></div>
         </div>`).join('');
-      config.providers.forEach(provider => {
-        const card = list.querySelector(`[data-provider-id="${CSS.escape(provider.id)}"]`);
+      config.providers.forEach((provider, index) => {
+        const card = list.children[index];
+        card.dataset.providerId = provider.id;
         card.querySelector('.ai-provider-card-name').textContent = provider.name || provider.id;
         card.querySelector('.ai-provider-card-url').textContent = provider.baseUrl || '';
         const models = card.querySelector('.ai-provider-models');
@@ -460,7 +467,7 @@
         const sync = card.querySelector('[data-sync]');
         if (edit) edit.onclick = () => editProvider(provider.id);
         if (sync) sync.onclick = syncOpenCode;
-        card.querySelector('[data-delete]').onclick = () => deleteProvider(provider.id);
+        card.querySelector('[data-delete]').onclick = () => deleteProvider(provider.id).catch(error => notify(error.message));
       });
     }
 
@@ -485,6 +492,7 @@
         config.selections = oldSelection;
         await api.saveConfig(config);
         await loadConfig();
+        options.onCatalogChange?.();
         const modelCount = managed.reduce((sum, provider) => sum + provider.models.length, 0);
         notify(`已同步 ${managed.length} 个 OpenCode 供应商、${modelCount} 个模型`);
       } catch (error) {
@@ -592,7 +600,11 @@
       const models = parseModels(drawer.querySelector('[data-ai-models]').value);
       let key = drawer.querySelector('[data-ai-key]').value.trim();
       if (!name || !baseUrl || !models.length) { notify('请先选择预设供应商或填写名称、Base URL 与模型'); return; }
-      if (!key && editingId && typeof api.getProviderSecret === 'function') key = await api.getProviderSecret(editingId);
+      if (!key && editingId && typeof api.getProviderSecret === 'function') {
+        const previous = config.providers.find(item => item.id === editingId);
+        if (previous?.baseUrl?.replace(/\/+$/, '') !== baseUrl) return notify('地址已改变，请使用新地址的密钥测试');
+        key = await api.getProviderSecret(editingId);
+      }
       if (!key) { notify('请先填写 API Key'); return; }
       const button = drawer.querySelector('[data-ai-test]');
       button.disabled = true; button.textContent = '测试中…';
@@ -612,7 +624,7 @@
       }
     }
 
-    function editProvider(id) {
+    function editProvider(id, hidden = false) {
       if (!drawer) return;
       editRevision++;
       editingId = id;
@@ -629,7 +641,8 @@
       drawer.querySelector('[data-ai-key]').value = '';
       drawer.querySelector('[data-ai-update-status]').textContent = '更新模型会获取供应商当前返回的目录，核对后点击“保存供应商”生效。';
       drawer.querySelector('[data-ai-remove-key]').style.display = provider ? '' : 'none';
-      drawer.querySelector('[data-ai-name]').focus();
+      drawer.querySelector('[data-ai-form]').hidden = hidden;
+      if (!hidden) drawer.querySelector('[data-ai-name]').focus();
     }
 
     async function saveProvider(event) {
@@ -645,30 +658,38 @@
       const id = editingId || providerId();
       const next = { id, name, baseUrl, models };
       const index = config.providers.findIndex(provider => provider.id === id);
-      if (index >= 0) config.providers[index] = next;
-      else config.providers.push(next);
-      await api.saveConfig(config);
-      if (key) await api.saveProviderSecret(id, key);
+      const previous = config.providers[index];
+      if (previous && String(previous.baseUrl || '').replace(/\/+$/, '') !== baseUrl && await api.hasProviderSecret(id)) {
+        return notify('请先清除原地址的密钥，或新增供应商，避免将已有密钥发给其他地址');
+      }
+      const providers = config.providers.slice();
+      if (index >= 0) providers[index] = next;
+      else providers.push(next);
+      await api.saveConfig({ ...config, providers });
+      config.providers = providers;
       editingId = id;
+      if (key.trim()) await api.saveProviderSecret(id, key);
       drawer.querySelector('[data-ai-key]').value = '';
       await loadConfig();
-      editProvider(id);
+      editProvider(options.embedded ? '' : id, !!options.embedded);
+      options.onCatalogChange?.();
       notify('供应商已保存');
     }
 
     async function deleteProvider(id) {
-      if (config.providers.length <= 1) {
+      if (!options.embedded && config.providers.length <= 1) {
         notify('至少保留一个供应商');
         return;
       }
       const provider = config.providers.find(item => item.id === id);
       if (!global.confirm(`确认删除供应商“${provider?.name || id}”？`)) return;
-      config.providers = config.providers.filter(item => item.id !== id);
+      const providers = config.providers.filter(item => item.id !== id);
+      await api.saveConfig({ ...config, providers });
       if (!isOpenCodeProvider(provider)) await api.removeProviderSecret(id);
-      await api.saveConfig(config);
       editingId = '';
       await loadConfig();
-      editProvider('');
+      editProvider('', !!options.embedded);
+      options.onCatalogChange?.();
       notify('供应商已删除');
     }
 
@@ -681,7 +702,7 @@
 
     renderShell();
     mountSelector();
-    const ready = loadConfig().then(() => editProvider(''));
+    const ready = loadConfig().then(() => editProvider('', !!options.embedded));
 
     return {
       ready,
@@ -690,6 +711,7 @@
         if (!selection) throw new Error(capability === 'vision' ? '请先添加支持视觉能力的供应商模型' : '请先添加文本供应商模型');
         return { ...selection };
       },
+      reset: () => editProvider('', !!options.embedded),
       refresh: loadConfig
     };
   }

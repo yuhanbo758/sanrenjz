@@ -1,5 +1,3 @@
-#studio-command {display:block;user-select:text;overflow-wrap:anywhere;font-size:12px;background:#edf4fa;padding:7px;border-radius:5px}
-#studio-login summary {cursor:pointer;color:#185e91;font-size:13px}
 #studio {width:100%;box-sizing:border-box;display:grid;grid-template-columns:216px minmax(0,1fr);gap:12px;max-width:1240px;margin:6px auto;padding:0 18px 12px;color:#203650;font:14px/1.55 "Segoe UI","Microsoft YaHei UI",sans-serif}
 #studio [hidden],#studio[hidden] {display:none!important}
 #studio * {box-sizing:border-box}
@@ -13,11 +11,15 @@
 #studio small,#studio p,#studio-count {color:#59708b;font-size:12px;margin:0;overflow-wrap:anywhere}
 #studio #studio-status,#studio #studio-result {color:#185e91;white-space:pre-wrap}
 .studio-nav,.studio-pane {background:white;border:1px solid #dfe7f0;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
-.studio-nav {align-self:start}
-.studio-nav hr {width:100%;border:0;border-bottom:1px solid #e6edf5;margin:4px 0}
+.studio-nav {align-self:start;min-height:max(520px,calc(100vh - 128px))}
+.studio-switches {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:auto;padding:12px 8px 6px;border-top:1px solid var(--line)}
+#studio #studio-status:empty {display:none}
+#studio .studio-switches select {text-overflow:ellipsis;cursor:pointer;background:#f7f9fd;border-color:#e2e8f4}
+#studio .studio-switches select:focus-visible {outline:2px solid var(--accent)}
+#studio #studio-action-entry {color:inherit;border:0;font-size:14px;padding:9px 12px}
 .studio-nav select {display:block;width:100%;margin-top:5px}
 .studio-line,.studio-pane header,#studio-steps section {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.studio-pane header,.studio-nav .studio-line {justify-content:space-between}
+.studio-pane header {justify-content:space-between}
 .studio-pane header {font-size:17px}
 #studio-chat {height:max(520px,calc(100vh - 128px))}
 #studio-welcome {text-align:center;margin:auto 0}
@@ -79,14 +81,20 @@
 #studio button.primary,#studio-management .primary {background:var(--accent);color:white;border-color:var(--accent)}
 #studio button.primary:hover:not(:disabled),#studio-management button.primary:hover {background:#3547aa}
 #studio .studio-pane header {border-bottom:1px solid var(--line);padding-bottom:10px;font-size:15px}
-#studio .studio-pane header button,#studio #studio-refresh,#studio #studio-detach{background:var(--panel);border:0;color:var(--accent);padding:6px 11px}
-#studio-version{max-width:65%}
+#studio .studio-pane header button,#studio #studio-detach{background:var(--panel);border:0;color:var(--accent);padding:6px 11px}
+#studio .studio-project-bar #studio-clear {background:var(--accent);color:white}
+#studio .studio-project-bar #studio-clear:hover {background:#3547aa}
+#studio .studio-project-bar:has(#studio-projects option[value=""]:checked) :is(#studio-rename,#studio-delete) {display:none}
+#studio #studio-chat {background:linear-gradient(180deg,#f9fbff,white 55%)}
+#studio .studio-compose {background:white}
+#studio .studio-examples button:hover:not(:disabled) {background:color-mix(in srgb,var(--tint) 5%,white);border-color:color-mix(in srgb,var(--tint) 40%,white);color:var(--tint)}
+#studio .studio-examples button:focus-visible {outline:2px solid var(--tint)}
 #studio #studio-status:not(:empty){background:#edf2fd;padding:8px;border-radius:9px;user-select:text}
-#studio-welcome{width:min(100%,700px);margin:auto;overflow:auto;min-height:0}
+#studio-welcome{width:min(100%,740px);margin:auto;overflow:auto;min-height:0}
 #studio-welcome h2{font-size:clamp(19px,2.15vw,27px);letter-spacing:.01em;margin:0 0 5px}
 #studio-welcome p{font-size:13px;color:var(--muted)}
-.studio-examples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:22px 3px 4px}
-#studio .studio-examples button{--tint:#485dde;display:grid;align-items:center;grid-template-columns:auto 1fr;gap:3px 10px;border-radius:12px;padding:16px 12px;text-align:left;font-weight:600;font-size:14px;border-color:var(--line);box-shadow:0 2px 5px #22367a04}
+.studio-examples{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:24px 4px 5px}
+#studio .studio-examples button{--tint:#485dde;display:grid;align-items:center;grid-template-columns:auto 1fr;gap:3px 10px;border-radius:12px;padding:16px 12px;text-align:left;font-weight:600;font-size:14px;border-color:var(--line);box-shadow:0 3px 10px #22367a08}
 #studio .studio-examples button:nth-child(2),#studio .studio-examples button:nth-child(6){--tint:#078579}
 #studio .studio-examples button:nth-child(3){--tint:#bd591e}
 #studio .studio-examples button:nth-child(4){--tint:#834aca}
@@ -125,7 +133,29 @@
 .studio-diff{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
 .studio-diff mark{background:#fce2db;color:inherit}
 .studio-diff div+div mark{background:#c8f1e0}
-.plugin-card:has(.studio-deps) .plugin-actions{flex-wrap:wrap;gap:5px}
 @media(max-width:990px){#studio .studio-examples button{font-size:13px;padding:11px 8px;gap:2px 6px}#studio .studio-examples svg{width:28px;height:28px;padding:5px}.studio-examples{gap:7px}#studio .studio-pane{padding:12px}}
-@media(max-width:850px){.studio-examples{grid-template-columns:repeat(2,minmax(0,1fr))}#studio .studio-examples small{display:none}}
-@media(max-height:740px){#studio .studio-nav{gap:4px;padding:10px}#studio .studio-nav [aria-pressed]{padding:6px 9px}#studio .studio-pane{gap:7px;padding:12px}#studio .studio-examples button{padding:10px}#studio .studio-examples{margin-top:10px}#studio .studio-compose{padding:8px}#studio-help,.studio-key{display:none}#studio-chat:has(#studio-existing:not([hidden])){min-height:520px}}
+@media(max-width:880px){.studio-examples{grid-template-columns:repeat(2,minmax(0,1fr))}#studio .studio-examples small{display:none}}
+@media(max-height:740px){.studio-switches{gap:4px;padding:8px 2px 2px}#studio .studio-switches select{padding-inline:5px}#studio .studio-nav{gap:4px;padding:10px}#studio .studio-nav [aria-pressed],#studio #studio-action-entry{padding:6px 9px}#studio .studio-pane{gap:7px;padding:12px}#studio .studio-examples button{padding:10px}#studio .studio-examples{margin-top:10px}#studio .studio-compose{padding:8px}.studio-key{display:none}#studio-chat:has(#studio-existing:not([hidden])){min-height:520px}}
+#studio .studio-project-bar {justify-content:flex-start;gap:7px}
+#studio .studio-project-bar strong{margin-right:auto}
+#studio #studio-projects{font-size:13px;flex:1;max-width:310px;min-width:130px;background:var(--panel);border-color:transparent}
+#studio #studio-delete:enabled{color:#ac4656}
+#studio #studio-title-dialog{color:inherit;border:1px solid var(--line);padding:20px;border-radius:14px}
+#studio #studio-rust-preview{width:min(560px,90vw);border:1px solid var(--line);border-radius:16px;padding:22px;color:inherit;box-shadow:0 16px 58px #1824502b}
+#studio-rust-caption{margin-right:auto;font-size:17px}
+#studio-rust-preview small,#studio-rust-preview textarea{display:block;width:100%;margin:8px 0 15px}
+#studio-rust-stdout{min-height:72px;max-height:30vh;overflow:auto;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6fb;border-radius:8px;padding:10px}
+#studio #studio-cases-tip:not(:empty){margin-top:7px;color:var(--accent)}
+#studio-rust-preview::backdrop,#studio-title-dialog::backdrop{background:#10244158}
+#studio-retry-label .studio-line{gap:6px 14px}
+#studio-retry-label label,#studio-cases-panel summary{cursor:pointer}
+#studio-cases-panel{margin:6px 0 0}
+#studio #studio-cases{max-height:108px;background:var(--panel);padding:6px 10px;font:13px/1.45 Consolas,monospace}
+#studio-cases-panel small{display:block;margin-bottom:5px}
+#studio-trial-result{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;max-height:100px;overflow:auto;margin:5px 0}
+#studio-trial-result:empty{display:none}
+#studio #studio-chat:has(#studio-cases-panel[open]){height:auto;min-height:calc(100vh - 128px)}
+#studio-chat:has(#studio-cases-panel[open]) #studio-history:not(:empty){min-height:230px;max-height:40vh}
+#studio-chat:has(#studio-cases-panel[open]) #studio-welcome{display:none}
+#studio .studio-nav #studio-status{max-height:150px;overflow:auto}
+@media(max-width:940px){#studio .studio-project-bar strong{display:none}#studio .studio-project-bar button{padding:6px 8px}}

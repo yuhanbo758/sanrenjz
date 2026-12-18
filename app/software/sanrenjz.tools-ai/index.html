@@ -994,6 +994,7 @@
         let activeResponse = null;
         let historyRecords = [];
         let historyBusy = false;
+        let historyIncomplete = false;
         let lastToolRoute = null;
         let currentToolConversation = false;
 
@@ -2246,16 +2247,26 @@
             list.innerHTML = '<div class="history-empty">加载中...</div>';
             document.getElementById('historySearch').value = '';
             modal.style.display = 'block';
-            try {
-                // 历史列表只读取插件缓存；Markdown 导出是独立文件，不混入可清理的缓存列表。
-                const toolRecords = await window.services.getToolConversations();
-                historyRecords = [...window.services.getConversations().filter(item => !toolRecords.some(tool => tool.id === item.id)), ...toolRecords]
-                    .filter(item => item?.id && item.messages?.length)
-                    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
-                renderHistoryList();
-            } catch (e) {
-                list.innerHTML = '<div class="history-empty">加载失败，请重试。</div>';
+            // 两种记录独立存储。某一份无法读取时保留另一份的查看能力，禁止清空未展示的内容。
+            historyIncomplete = true;
+            historyRecords = [];
+            document.getElementById('clearHistoryButton').disabled = true;
+            document.getElementById('historyCount').textContent = '';
+            const sources = await Promise.allSettled([
+                Promise.resolve().then(() => window.services.getConversations()),
+                Promise.resolve().then(() => window.services.getToolConversations())
+            ]);
+            const records = new Map();
+            historyIncomplete = false;
+            for (const source of sources) {
+                if (!Array.isArray(source.value)) { historyIncomplete = true; continue; }
+                for (const item of source.value) {
+                    if (!item?.id || !Array.isArray(item.messages)) { historyIncomplete = true; continue; }
+                    if (item.messages.length) records.set(item.id, item);
+                }
             }
+            historyRecords = [...records.values()].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt));
+            renderHistoryList();
         }
 
         function renderHistoryList() {
@@ -2266,13 +2277,14 @@
                 String(value || '').normalize('NFKC').toLocaleLowerCase().includes(term)));
             document.getElementById('historyCount').textContent = term
                 ? `找到 ${entries.length} 条，共 ${historyRecords.length} 条` : `共 ${historyRecords.length} 条`;
-            document.getElementById('clearHistoryButton').disabled = historyBusy || !historyRecords.length;
+            if (historyIncomplete) document.getElementById('historyCount').textContent += ' · 部分记录未能读取，请重新打开历史记录重试';
+            document.getElementById('clearHistoryButton').disabled = historyBusy || historyIncomplete || !historyRecords.length;
             list.replaceChildren();
             if (!entries.length) {
                 const empty = document.createElement('div');
                 empty.className = 'history-empty';
                 empty.textContent = historyRecords.length ? '没有匹配的历史记录。'
-                    : '暂无聊天记录。开始对话后会自动保存到插件缓存，无需设置导出目录。';
+                    : historyIncomplete ? '记录加载失败。' : '暂无聊天记录。开始对话后会自动保存到插件缓存，无需设置导出目录。';
                 list.appendChild(empty);
                 return;
             }
@@ -2333,7 +2345,7 @@
         }
 
         async function clearAllHistory() {
-            if (historyBusy || !historyRecords.length) return;
+            if (historyBusy || historyIncomplete || !historyRecords.length) return;
             if (activeResponse) return window.services.showNotification('请等待当前回复完成，或先撤回当前提问');
             if (!window.confirm(`确定清空全部 ${historyRecords.length} 条插件缓存历史吗？已导出的 Markdown 文件不会被删除。`)) return;
             historyBusy = true;

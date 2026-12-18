@@ -163,7 +163,7 @@ window.exports = {
                     callbackSetList([{
                         title: '暂无快捷指令',
                         description: '请先在插件设置中添加快捷指令',
-                        icon: 'logo.png'
+                        icon: 'logo.ico'
                     }]);
                     return;
                 }
@@ -172,7 +172,7 @@ window.exports = {
                 const items = commands.map(cmd => ({
                     title: cmd.title,
                     description: `${cmd.modelLabel} - ${cmd.prompt ? cmd.prompt.slice(0, 30) + '...' : '无预设提示词'}`,
-                    icon: 'logo.png',
+                    icon: 'logo.ico',
                     data: cmd // 存储完整指令数据
                 }));
                 

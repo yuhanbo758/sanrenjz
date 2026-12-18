@@ -37,7 +37,7 @@ function createPython(directory, name) {
     fs.writeFileSync(path.join(directory, 'settings.json'), JSON.stringify({ name, description: 'Python 管理搜索描述', main_file: 'run.py', config_file: 'config.json' }), 'utf8');
     fs.writeFileSync(path.join(directory, 'run.py'), 'raise RuntimeError("验收不得启动 Python 业务")\n', 'utf8');
     fs.writeFileSync(path.join(directory, 'config.json'), '{"template":true}\n', 'utf8');
-    fs.writeFileSync(path.join(directory, 'README.md'), '# 隔离插件说明\n', 'utf8');
+    fs.writeFileSync(path.join(directory, 'README.md'), '# 隔离插件说明\n\n## 使用方法\n\n- **打开** \x60a*b*c\x60\n\n1. 选择文件\n\n<img onerror="window.docExecuted=true">\n\n\x60\x60\x60js\nconst a = 1;\n\x60\x60\x60\n', 'utf8');
 }
 createTool('same-name', sharedName);
 createPython(path.join(pythonDir, '中文 插件'), sharedName);
@@ -49,7 +49,7 @@ app.setPath('userData', profile);
 app.disableHardwareAcceleration();
 app.setLoginItemSettings = () => {};
 app.whenReady().then(() => session.defaultSession.webRequest.onBeforeRequest({ urls: ['https://gdsx.sanrenjz.com/*'] }, (_details, callback) => callback({ cancel: true })));
-let manager, python, inspections = 0, launches = 0;
+let manager, python, inspections = 0, launches = 0, resolutions = 0;
 class FixtureManager extends RealManager {
     constructor(win, options) { super(win, options); this.pluginDir = toolsDir; this.catalog = new PluginCatalog(toolsDir); manager = this; }
 }
@@ -58,7 +58,7 @@ class FixturePython extends pythonModule.PythonManager {
     async run() { launches++; throw new Error('验收禁止启动 Python'); }
 }
 class FixtureEnvironment extends environmentModule.PythonEnvironment {
-    async resolve() { inspections++; throw new Error('管理设置不得检查解释器'); }
+    async resolve() { resolutions++; inspections++; throw new Error('管理设置不得检查解释器'); }
     async discover() { inspections++; throw new Error('管理设置不得扫描解释器'); }
     async install() { inspections++; throw new Error('管理设置不得安装环境'); }
 }
@@ -133,6 +133,7 @@ require('../main');
         await evaluate(`${row(pyId)}.querySelector('[data-action=python-details]').click(); true;`);
         await until(() => evaluate("document.getElementById('python-details-dialog').open"), '管理页详情按钮未打开');
         check(await evaluate("document.getElementById('python-details-content').textContent.includes('隔离插件说明')"), '管理页详情沿用 Python 说明协议');
+        check(await evaluate("(()=>{const doc=document.querySelector('#python-details-content article');return doc.querySelector('h1').textContent==='隔离插件说明' && doc.querySelector('h2').textContent==='使用方法' && doc.querySelector('ul li strong').textContent==='打开' && doc.querySelector('ol li') && doc.querySelector('li code').textContent==='a*b*c' && doc.querySelector('pre code').textContent==='const a = 1;' && !doc.querySelector('img') && !window.docExecuted})()"), '详情渲染标题、列表、强调和代码，外部 HTML 不执行');
         await evaluate("document.getElementById('python-details-dialog').close(); true;");
 
         const imported = path.join(root, '待导入 插件'); createPython(imported, '新导入 Python');
@@ -220,6 +221,15 @@ require('../main');
         check((await invoke('search-catalog-get')).plugins.every(item => item.id !== toolId), '卸载同步移除快捷搜索入口');
         check((await invoke('get-main-plugin-list')).every(item => item.id !== toolId), '卸载同步移除主页面入口');
         check(launches === 0 && inspections === 0, '完整管理流程没有扫描安装 Python 或启动程序');
+        await evaluate("document.getElementById('settings-close-btn').click();document.querySelector('.engine-tab[data-engine=python]').click();true");
+        const card = "document.querySelector('.plugin-card[data-engine=python]')";
+        check(await evaluate(`(()=>{const bar=${card}.querySelector('.plugin-actions');return [...bar.children].map(b=>b.textContent).join(',')==='详情,运行,停止,日志' && new Set([...bar.children].map(b=>b.offsetTop)).size===1 && bar.scrollWidth<=bar.clientWidth+1;})()`),'Python 操作按钮在一行内完整显示');
+        await evaluate(`${card}.querySelector('.details-btn').click();document.querySelector('#python-details-dialog .studio-deps').click();true`);
+        await until(()=>evaluate("!!document.querySelector('#studio-management[open] textarea') && !document.querySelector('#studio-management header button').disabled"),'依赖窗口未就绪');
+        check(await evaluate("!document.getElementById('python-details-dialog').open"),'依赖管理从程序详情打开');
+        await evaluate(`document.querySelector('#studio-management header button').click();${card}.querySelector('.details-btn').click();document.querySelector('#python-details-dialog .studio-edit').click();true`);
+        await until(()=>evaluate(`document.getElementById('studio-target').value===${JSON.stringify(pyId)} && document.getElementById('studio-existing-source').textContent.includes('验收不得启动')`),'AI 修改没有定位到所选 Python 入口');
+        check(launches===0 && inspections===1 && resolutions===1, '点击依赖仅核对当前解释器，未扫描或安装环境，也未启动程序');
         check(report.errors.length === 0, '没有未处理的界面异常');
         report.success = true;
     } catch (error) { report.success = false; report.errors.push(error.stack || String(error)); }

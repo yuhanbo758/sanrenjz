@@ -37,24 +37,9 @@ window.createStudioManagement=({call,ipc,el,refresh})=>{
         b.onclick=()=>task(fn,environment);
         return b;
     }
-    async function rust() {
-        const info=await call('draft-env-status');
-        body.replaceChildren();actions.replaceChildren();
-        node('h3',body,info.version||'尚未配置 Rust');
-        node('p',body,info.issue||'编译与链接通过 · '+(info.cargoVersion||'未检测到 Cargo'));
-        if (info.rustc) node('pre',body,({system:'系统环境',custom:'自选目录',managed:'应用独立安装'})[info.mode]+'\n'+info.rustc);
-        node('p',body,'安装稳定版时可选择目录。保留已有工具链，不修改系统 PATH。Windows 还需要 C++ 生成工具和 Windows SDK。切换后请重新打开程序窗口。');
-        for (const [op,label] of [['system','使用系统环境'],['select','选择 rustc'],['managed','使用独立安装'],['install','一键安装']]) {
-            if ((op===info.mode&&op!=='select')||(op==='managed'&&!info.managed)) continue;
-            action(label,async()=>{
-                if ((await call('draft-env-'+op)).canceled) {status.textContent='已取消。';return;}
-                await rust();status.textContent='已验证并启用。';
-            },op==='install');
-        }
-    }
-    document.getElementById('rust-environment').onclick=()=>{open('Rust 环境');task(rust);};
-    async function list(id) {
-        const p=await call('draft-env-list',{id});
+    async function list(target,recheck) {
+        const params=typeof target==='string'?{id:target}:{token:target.token};
+        const p=await call('draft-env-list',params);
         const py=p.kind==='python';
         body.replaceChildren();actions.replaceChildren();
         title.textContent=p.name+' · 独立依赖';
@@ -65,19 +50,34 @@ window.createStudioManagement=({call,ipc,el,refresh})=>{
         specs.rows=6;specs.maxLength=4000;specs.value=p.spec;
         specs.placeholder=py?'例如\nrequests==2.32.5\npillow':'例如\nitoa=1.0.15\nregex=1';
         specs.setAttribute('aria-label','依赖清单');
+        if (target?.id) node('p',body,'当前草稿与已安装版本共用同一插件环境，切换后已安装版本也会使用新环境。');
+        node('p',body,p.issue||('本地识别的候选导入名 · '+(p.names?.join('、')||'暂未发现')+'。请核对包名和版本，动态导入或同名模块可能识别不准。'));
+        const analyze=ai=>async()=>{
+            if (ai&&!el('model').value) throw Error('请先打开“AI 与工作流”选择模型，再分析依赖。');
+            const r=await call('draft-env-analyze',{...params,text:specs.value,ai,route:el('model').value});
+            if (r.canceled) {status.textContent='已取消分析。';return;}
+            specs.value=r.spec;
+            status.textContent=r.added.length?'已补充 '+r.added.join('、')+'，请核对后创建环境。':'没有新增建议，原有清单已保留。';
+        };
         const apply=op=>async()=>{
-            const r=await call('draft-env-'+op,{id,text:specs.value});
+            const r=await call('draft-env-'+op,{...params,text:specs.value});
             if (r.canceled) {status.textContent='已取消。';return;}
-            await list(id);status.textContent='已更新。下次启动时生效。';
+            if (recheck) {
+                try {await recheck();dialog.close();return;}
+                catch(e) {status.textContent='环境已更新，复查失败。'+e.message;return;}
+            }
+            await list(target);status.textContent='已更新。下次启动时生效。';
         };
         if (p.dir) action(py?'切回共享 Python':'切回标准库',apply('reset'));
         action(p.dir?'重建并切换':'创建独立环境',apply('apply'),true);
+        action('本地补全',analyze(false));
+        action('AI 分析依赖',analyze(true));
     }
     function versions(p) {
         open(p.name+' · 版本历史');
         task(async()=>{
             const h=await call('draft-history',{id:p.id});
-            node('p',body,'当前版本 '+h.digest.slice(0,10)+' · 仅保留最近 20 份不同的历史入口。恢复前也会备份。');
+            node('p',body,'当前版本 '+h.digest.slice(0,10)+' · 保留最近 20 份入口及工作室模块快照。恢复前也会备份。');
             if (!h.versions.length) {node('p',body,'还没有历史版本。首次应用修改后会自动保留原版。');return;}
             const select=node('select',body);
             select.setAttribute('aria-label','历史版本');
@@ -114,5 +114,5 @@ window.createStudioManagement=({call,ipc,el,refresh})=>{
             await compare();
         },false);
     }
-    return {versions,dependencies:id=>{open('独立依赖');task(()=>list(id));}};
+    return {versions,dependencies:(target,recheck)=>{open('独立依赖');task(()=>list(target,recheck));}};
 };

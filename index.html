@@ -332,12 +332,21 @@
             max-height: 90vh;
         }
 
-        .plugin-details-content h2 {
-            padding: 24px 28px 16px;
+        .plugin-details-content .detail-heading {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 18px 64px 18px 28px;
+            border-bottom: 1px solid var(--border-color, #eee);
+        }
+
+        .plugin-details-content #plugin-details-title {
+            flex: 1;
+            overflow-wrap: anywhere;
+            padding: 0;
             margin: 0;
             font-size: 20px;
-            border-bottom: 1px solid var(--border-color, #eee);
-            flex-shrink: 0;
+            border: 0;
         }
 
         #plugin-details-body {
@@ -1035,15 +1044,27 @@
             height: 3.2em;
         }
 
-        .plugin-actions {
-            flex-wrap: wrap;
+        .plugin-card .plugin-actions {
+            flex-wrap: nowrap;
             gap: 6px;
             margin-top: 12px;
             display: flex;
             justify-content: flex-end;
         }
 
-        .details-btn, .rust-run, .studio-edit, .studio-deps {
+        .plugin-card > p { margin-bottom: 16px; }
+        .plugin-card .plugin-info { margin-top: auto; }
+        .plugin-card > p + .plugin-actions { margin-top: auto; }
+        .plugin-card[data-engine="python"] .plugin-actions button {
+            flex: 1 1 0;
+            min-width: 0;
+            padding-inline: 2px;
+        }
+
+        .detail-actions:not([hidden]) { display: flex; gap: 8px; flex: none; }
+        .plugin-card .plugin-actions button, .detail-actions button {
+            white-space: nowrap;
+            line-height: 18px;
             padding: 6px 12px;
             border: 1px solid var(--border-color);
             background: #fff;
@@ -1054,14 +1075,19 @@
             transition: all 0.2s ease;
         }
 
-        .details-btn:hover, .studio-edit:hover, .rust-run:hover {
+        .plugin-card .plugin-actions button:disabled {
+            color: #a1aab5;
+            background: #f6f8fa;
+            cursor: not-allowed;
+        }
+
+        .plugin-card .plugin-actions button:enabled:hover, .detail-actions button:hover {
             color: var(--primary-color);
             border-color: var(--primary-color);
             background: #e6f7ff;
         }
 
         .plugin-info {
-            margin-top: 16px;
             display: flex;
             gap: 16px;
             font-size: 12px;
@@ -1228,6 +1254,11 @@
     <link rel="stylesheet" href="assets/file-drop.css">
     <link rel="stylesheet" href="assets/dashboard.css">
     <link rel="stylesheet" href="assets/studio.css">
+    <link rel="stylesheet" href="assets/action-assistant.css">
+    <link rel="stylesheet" href="assets/studio-images.css">
+    <link rel="stylesheet" href="assets/ai-settings.css">
+    <link rel="stylesheet" href="assets/studio-source.css">
+    <link rel="stylesheet" href="assets/studio-hub.css">
 </head>
 <body>
     <div id="header">
@@ -1278,13 +1309,6 @@
         <button type="button" id="python-quick-logs" title="查看效率插件和 Python 程序运行日志">日志</button>
         <button type="button" id="python-quick-settings" hidden>Python 环境</button>
     </nav>
-    <section id="rust-toolbar" hidden>
-        <strong>Rust 单文件程序</strong>
-        <button type="button" id="studio-rust">＋ 添加 .rs 文件</button>
-        <button type="button" id="rust-generate">用 AI 生成</button>
-        <button type="button" id="rust-environment">Rust 环境</button>
-        <small>双击运行可信程序，可为每个程序单独管理 Cargo 依赖。</small>
-    </section>
     <dialog class="merge-dialog" id="rust-import">
         <h2>添加 Rust 程序</h2><p id="rust-name"></p>
         <p>保存源码副本，原文件保持不变。程序拥有本机权限，请先检查源码。</p>
@@ -1351,7 +1375,7 @@
     <div id="settings-modal" class="modal">
         <div class="modal-content settings-modal-content" role="dialog" aria-modal="true" aria-labelledby="settings-dialog-title">
             <div class="settings-dialog-header">
-                <div><h1 id="settings-dialog-title">设置</h1><p>管理应用偏好、插件与 Python 环境</p></div>
+                <div><h1 id="settings-dialog-title">设置</h1><p>管理应用偏好、AI、插件和运行环境</p></div>
                 <button type="button" class="close-button" aria-label="关闭设置">&times;</button>
             </div>
             <div class="settings-container">
@@ -1359,6 +1383,7 @@
                     <button type="button" role="tab" aria-selected="true" aria-controls="general" class="sidebar-item active" data-target="general">常规设置</button>
                     <button type="button" role="tab" aria-selected="false" aria-controls="shortcuts" class="sidebar-item" data-target="shortcuts">快捷键</button>
                     <button type="button" role="tab" aria-selected="false" aria-controls="super-panel" class="sidebar-item" data-target="super-panel">超级面板</button>
+                    <button id="ai-settings-tab" type="button" role="tab" aria-selected="false" aria-controls="merge-ai" class="sidebar-item" data-target="merge-ai">AI</button>
                     <button type="button" role="tab" aria-selected="false" aria-controls="plugins" class="sidebar-item" data-target="plugins">插件管理</button>
                 </div>
                 
@@ -1464,6 +1489,17 @@
                                 <div class="setting-description">设置快捷键以唤出超级面板</div>
                             </div>
                         </div>
+                        <div class="setting-item">
+                            <div class="setting-label">操作助手快捷键：</div>
+                            <div class="setting-control">
+                                <div class="setting-control-row">
+                                    <input type="text" id="action-hotkey-input" placeholder="按下组合键..." style="width: 180px;" readonly>
+                                    <button id="change-action-hotkey-btn">修改</button>
+                                    <button type="button" id="clear-action-hotkey-btn">清除</button>
+                                </div>
+                                <div class="setting-description">可选。也可在快捷搜索中按 Ctrl + Enter 打开操作助手。</div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- 超级面板 -->
@@ -1494,6 +1530,7 @@
                     </div>
 
                     <!-- 插件管理 -->
+                    <div id="merge-ai" class="settings-tab-content" role="tabpanel" aria-labelledby="ai-settings-tab"></div>
                     <div id="plugins" class="settings-tab-content">
                         <h2>插件管理</h2>
                         <p class="setting-description">效率工具与 py程序统一管理，选项勾选后立即保存。默认全部显示、不自动启动；自启动在下次启动主程序时生效。隐藏的插件仍可在此恢复，也可通过快捷搜索打开。</p>
@@ -1525,7 +1562,10 @@
     <div id="plugin-details-modal" class="modal">
         <div class="modal-content settings-modal-content plugin-details-content">
             <button class="close-button">&times;</button>
-            <h2 id="plugin-details-title">插件详情</h2>
+            <div class="detail-heading">
+                <h2 id="plugin-details-title">插件详情</h2>
+                <div class="detail-actions" id="plugin-detail-actions" hidden></div>
+            </div>
             <div id="plugin-details-body"></div>
         </div>
     </div>
@@ -1845,8 +1885,6 @@
                         <div class="plugin-actions">
                             <button class="details-btn" type="button">详情</button>
                             ${plugin.studioKind==='rust'?'<button class="rust-run" type="button">运行</button>':''}
-                            ${plugin.studioKind==='rust'||plugin.engine==='python'?'<button class="studio-deps" type="button">依赖</button>':''}
-                            ${plugin.studioKind || (plugin.engine==='python' && /\.pyw?$/i.test(plugin.path))?'<button class="studio-edit" type="button">AI 修改</button>':''}
                             ${plugin.engine === 'python' ? `<button class="py-run" type="button">运行</button><button class="py-stop" type="button" ${plugin.isRunning ? '' : 'disabled'}>停止</button><button class="py-logs" type="button">日志</button>` : ''}
                         </div>
                     `;
@@ -1897,8 +1935,7 @@
             if (!btn) return;
             const card = btn.closest('.plugin-card');
             if (!card) return;
-            const pluginIndex = Array.from(card.parentElement.children).indexOf(card);
-            const plugin = cachedPlugins[pluginIndex];
+            const plugin = cachedPlugins?.find(item => item.id === card.dataset.pluginId);
             if (plugin?.engine === 'python') window.showPythonDetails(plugin);
             else if (plugin) openPluginDetails(plugin);
         });
@@ -2062,14 +2099,14 @@
 
         // 设置按钮点击事件
         const settingsModal = document.getElementById('settings-modal');
-        const deferredSettingIds = ['auto-start-checkbox', 'global-hotkey-input', 'pin-hotkey-input', 'super-panel-hotkey-input', 'right-click-panel-checkbox', 'right-click-delay-slider'];
+        const deferredSettingIds = ['auto-start-checkbox', 'global-hotkey-input', 'pin-hotkey-input', 'super-panel-hotkey-input', 'action-hotkey-input', 'right-click-panel-checkbox', 'right-click-delay-slider'];
         let settingsSavedSnapshot = '';
         let settingsLoading = false, settingsReady = false, settingsSaving = false;
         let settingsLoadVersion = 0, settingsLoadPromise;
         const deferredControlLocks = new Map();
         const pluginKeywordDrafts = new Map(), pluginKeywordSaves = new Map(), pluginKeywordSavedValues = new Map();
         function lockDeferredSettings(locked) {
-            const ids = [...deferredSettingIds, 'change-hotkey-btn', 'change-pin-hotkey-btn', 'change-super-panel-hotkey-btn', 'use-alt-space-btn', 'clear-super-panel-hotkey-btn'];
+            const ids = [...deferredSettingIds, 'change-hotkey-btn', 'change-pin-hotkey-btn', 'change-super-panel-hotkey-btn', 'use-alt-space-btn', 'clear-super-panel-hotkey-btn', 'change-action-hotkey-btn', 'clear-action-hotkey-btn'];
             for (const id of ids) {
                 const control = document.getElementById(id);
                 if (locked) {
@@ -2090,13 +2127,14 @@
         function hasUnsavedSettings() { return pluginKeywordDrafts.size > 0 || Boolean(settingsSavedSnapshot && settingsSnapshot() !== settingsSavedSnapshot); }
         window.syncSettingsFooter = () => {
             const pending = hasUnsavedSettings();
-            const immediatePage = ['plugins', 'merge-python', 'merge-migration'].includes(document.querySelector('.settings-tab-content.active')?.id);
+            const activeId = document.querySelector('.settings-tab-content.active')?.id;
+            const immediatePage = ['plugins', 'merge-ai', 'merge-python', 'merge-rust', 'merge-migration'].includes(activeId);
             const busy = settingsLoading || settingsSaving || !settingsReady;
             lockDeferredSettings(busy);
             document.getElementById('save-settings-btn').disabled = busy;
             document.getElementById('settings-close-btn').disabled = settingsSaving;
             document.getElementById('save-settings-btn').textContent = settingsSaving ? '保存中…' : immediatePage && !pending ? '完成' : '保存设置';
-            document.getElementById('settings-save-hint').textContent = settingsLoading ? '正在读取设置，请稍候…' : !settingsReady ? '设置尚未读取成功，请关闭后重试' : settingsSaving ? '正在保存设置…' : pending ? '有尚未保存的设置，保存后生效' : immediatePage ? '本页操作即时生效，无需再次保存' : '应用偏好修改后点击保存生效；目录操作立即保存';
+            document.getElementById('settings-save-hint').textContent = settingsLoading ? '正在读取设置，请稍候…' : !settingsReady ? '设置尚未读取成功，请关闭后重试' : settingsSaving ? '正在保存设置…' : pending ? '有尚未保存的设置，保存后生效' : activeId === 'merge-ai' ? '默认选项即时生效，供应商编辑后请单独保存' : immediatePage ? '本页操作即时生效，无需再次保存' : '应用偏好修改后点击保存生效；目录操作立即保存';
         };
         window.activateSettingsTab = targetId => {
             document.querySelectorAll('.sidebar-item').forEach(item => {
@@ -2105,6 +2143,7 @@
             });
             document.querySelectorAll('.settings-tab-content').forEach(item => item.classList.toggle('active', item.id === targetId));
             document.querySelector('.settings-main').scrollTop = 0;
+            if (targetId === 'merge-ai') window.aiSettings?.open();
             window.syncSettingsFooter();
         };
         function closeSettings() {
@@ -2114,6 +2153,7 @@
             pluginKeywordDrafts.clear();
             // 已关闭窗口的旧读取结果不能覆盖下一次打开后的输入。
             settingsLoadVersion++; settingsLoadPromise = undefined; settingsLoading = false; settingsReady = false;
+            window.aiSettings?.close();
             settingsModal.classList.remove('show'); return true;
         }
         document.getElementById('settings-close-btn').onclick = closeSettings;
@@ -2137,6 +2177,7 @@
         document.getElementById('settings-btn').addEventListener('click', () => {
             if (!settingsModal.classList.contains('show')) loadSettings();
             settingsModal.classList.add('show');
+            if (document.getElementById('merge-ai').classList.contains('active')) window.aiSettings?.open();
         });
 
         // 关闭按钮点击事件
@@ -2541,6 +2582,7 @@
                 
                 // 加载超级面板快捷键设置
                 document.getElementById('super-panel-hotkey-input').value = settings.superPanelHotkey || '';
+                document.getElementById('action-hotkey-input').value = settings.actionHotkey || '';
                 
                 // 加载右键长按设置
                 document.getElementById('right-click-panel-checkbox').checked = settings.enableRightClickPanel !== false;
@@ -2641,7 +2683,7 @@
             if (result.sessionId !== captureSessionId) return;
             stopCapturingHotkey(result.cancelled ? undefined : result.accelerator);
         });
-        for (const prefix of ['global', 'pin', 'super-panel']) {
+        for (const prefix of ['global', 'pin', 'super-panel', 'action']) {
             document.getElementById(`change-${prefix === 'global' ? '' : prefix + '-'}hotkey-btn`).addEventListener('click', () => {
                 captureHotkey(document.getElementById(`${prefix}-hotkey-input`), document.getElementById(`change-${prefix === 'global' ? '' : prefix + '-'}hotkey-btn`));
             });
@@ -2649,6 +2691,10 @@
         document.getElementById('use-alt-space-btn').addEventListener('click', () => {
             stopCapturingHotkey();
             document.getElementById('global-hotkey-input').value = 'Alt+Space';
+        });
+        document.getElementById('clear-action-hotkey-btn').addEventListener('click', () => {
+            stopCapturingHotkey();
+            document.getElementById('action-hotkey-input').value = '';
         });
         document.getElementById('clear-super-panel-hotkey-btn').addEventListener('click', () => {
             stopCapturingHotkey();
@@ -2768,7 +2814,7 @@
             if (settingsLoading || settingsSaving || !settingsReady) return;
             try {
                 stopCapturingHotkey();
-                const immediatePage = ['plugins', 'merge-python', 'merge-migration'].includes(document.querySelector('.settings-tab-content.active')?.id);
+                const immediatePage = ['plugins', 'merge-ai', 'merge-python', 'merge-rust', 'merge-migration'].includes(document.querySelector('.settings-tab-content.active')?.id);
                 if (immediatePage && !hasUnsavedSettings()) { closeSettings(); return; }
                 settingsSaving = true; window.syncSettingsFooter();
                 await Promise.all([...pluginKeywordDrafts.keys()].map(savePluginKeywordDraft));
@@ -2783,6 +2829,7 @@
                     autoStart: document.getElementById('auto-start-checkbox').checked,
                     pinHotkey: document.getElementById('pin-hotkey-input').value,
                     superPanelHotkey: document.getElementById('super-panel-hotkey-input').value,
+                    actionHotkey: document.getElementById('action-hotkey-input').value,
                     enableRightClickPanel: document.getElementById('right-click-panel-checkbox').checked,
                     rightClickDelay: parseInt(document.getElementById('right-click-delay-slider').value)
                 };
@@ -2852,6 +2899,155 @@
             showNotification(data.title, data.message, data.type || 'info');
         });
 
+        function renderPluginMarkdown(markdown) {
+            // 插件说明来自外部文件，先转义再生成固定标签，行内代码中的星号保持原样。
+            const renderInlineMarkdown = text => escapeMarkup(text).replace(
+                /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*/g,
+                (_, code, strong, em) => code ? `<code>${code}</code>` : strong ? `<strong>${strong}</strong>` : `<em>${em}</em>`
+            );
+            const normalized = String(markdown || '').replace(/\r\n/g, '\n');
+            const lines = normalized.split('\n');
+            const blocks = [];
+            let paragraph = [];
+            let listBuffer = [];
+            let listType = null;
+            let inCodeBlock = false;
+            let codeBuffer = [];
+
+            const flushParagraph = () => {
+                if (!paragraph.length) return;
+                blocks.push(`<p>${renderInlineMarkdown(paragraph.join(' '))}</p>`);
+                paragraph = [];
+            };
+
+            const flushList = () => {
+                if (!listBuffer.length) return;
+                const items = listBuffer.map((item) => `<li>${renderInlineMarkdown(item)}</li>`).join('');
+                blocks.push(`<${listType}>${items}</${listType}>`);
+                listBuffer = [];
+                listType = null;
+            };
+
+            const flushCodeBlock = () => {
+                if (!codeBuffer.length) return;
+                blocks.push(`<pre><code>${escapeMarkup(codeBuffer.join('\n'))}</code></pre>`);
+                codeBuffer = [];
+            };
+
+            const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => cell.trim());
+            for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+                const line = lines[lineIndex];
+                const trimmed = line.trim();
+
+                if (trimmed.startsWith('```')) {
+                    flushParagraph();
+                    flushList();
+                    if (inCodeBlock) {
+                        flushCodeBlock();
+                        inCodeBlock = false;
+                    } else {
+                        inCodeBlock = true;
+                    }
+                    continue;
+                }
+
+                if (inCodeBlock) {
+                    codeBuffer.push(line);
+                    continue;
+                }
+
+                if (!trimmed) {
+                    flushParagraph();
+                    flushList();
+                    continue;
+                }
+
+                // 表格只生成固定标签，模型给出的单元格同样按不可信文本处理。
+                if (trimmed.includes('|') && lines[lineIndex + 1]?.includes('|')) {
+                    const header = cells(trimmed);
+                    const separator = cells(lines[lineIndex + 1]);
+                    if (header.length === separator.length && header.length > 1 && separator.every(cell => /^:?-{3,}:?$/.test(cell))) {
+                        flushParagraph();
+                        flushList();
+                        const row = (values, tag) => '<tr>' + values.map(value => '<' + tag + '>' + renderInlineMarkdown(value) + '</' + tag + '>').join('') + '</tr>';
+                        blocks.push('<table><thead>' + row(header, 'th') + '</thead><tbody>');
+                        lineIndex++;
+                        while (lines[lineIndex + 1]?.includes('|') && cells(lines[lineIndex + 1]).length === header.length) {
+                            blocks.push(row(cells(lines[++lineIndex]), 'td'));
+                        }
+                        blocks.push('</tbody></table>');
+                        continue;
+                    }
+                }
+                const headingMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
+                if (headingMatch) {
+                    flushParagraph();
+                    flushList();
+                    const level = Math.min(4, headingMatch[1].length);
+                    blocks.push(`<h${level}>${renderInlineMarkdown(headingMatch[2])}</h${level}>`);
+                    continue;
+                }
+
+                const blockquoteMatch = trimmed.match(/^>\s?(.*)$/);
+                if (blockquoteMatch) {
+                    flushParagraph();
+                    flushList();
+                    blocks.push(`<blockquote>${renderInlineMarkdown(blockquoteMatch[1])}</blockquote>`);
+                    continue;
+                }
+
+                const unorderedMatch = trimmed.match(/^[-*+]\s+(.*)$/);
+                if (unorderedMatch) {
+                    flushParagraph();
+                    if (listType && listType !== 'ul') flushList();
+                    listType = 'ul';
+                    listBuffer.push(unorderedMatch[1]);
+                    continue;
+                }
+
+                const orderedMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+                if (orderedMatch) {
+                    flushParagraph();
+                    if (listType && listType !== 'ol') flushList();
+                    listType = 'ol';
+                    listBuffer.push(orderedMatch[1]);
+                    continue;
+                }
+
+                paragraph.push(trimmed);
+            }
+
+            flushParagraph();
+            flushList();
+            flushCodeBlock();
+
+            return blocks.join('');
+        }
+
+        function setDetailActions(container, plugin, close) {
+            container.replaceChildren();
+            const add = (label, className, action) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.textContent = label;
+                button.className = className;
+                if (plugin.hidden) {
+                    button.disabled = true;
+                    button.title = '请先在插件管理中显示该程序';
+                }
+                button.onclick = () => {
+                    if (action === 'edit' && settingsModal.classList.contains('show') && !closeSettings()) return;
+                    close();
+                    window.studio[action](plugin.id);
+                };
+                container.append(button);
+            };
+            const python = plugin.engine === 'python';
+            if (python || plugin.studioKind === 'rust') add('依赖', 'studio-deps', 'dependencies');
+            if (python ? /\.pyw?$/i.test(plugin.path) : plugin.studioKind) add('AI 修改', 'studio-edit', 'edit');
+            container.hidden = !container.childElementCount;
+        }
+
         /**
          * 打开插件详情弹窗
          * 函数级注释：
@@ -2864,129 +3060,15 @@
                 const titleEl = document.getElementById('plugin-details-title');
                 const bodyEl = document.getElementById('plugin-details-body');
 
-                const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (char) => ({
-                    '&': '&amp;',
-                    '<': '&lt;',
-                    '>': '&gt;',
-                    '"': '&quot;',
-                    "'": '&#39;'
-                }[char]));
-
-                const renderInlineMarkdown = (text) => escapeHtml(text)
-                    .replace(/`([^`]+)`/g, '<code>$1</code>')
-                    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-                    .replace(/\*([^*]+)\*/g, '<em>$1</em>');
-
-                const renderMarkdown = (markdown) => {
-                    const normalized = String(markdown || '').replace(/\r\n/g, '\n');
-                    const lines = normalized.split('\n');
-                    const blocks = [];
-                    let paragraph = [];
-                    let listBuffer = [];
-                    let listType = null;
-                    let inCodeBlock = false;
-                    let codeBuffer = [];
-
-                    const flushParagraph = () => {
-                        if (!paragraph.length) return;
-                        blocks.push(`<p>${renderInlineMarkdown(paragraph.join(' '))}</p>`);
-                        paragraph = [];
-                    };
-
-                    const flushList = () => {
-                        if (!listBuffer.length) return;
-                        const items = listBuffer.map((item) => `<li>${renderInlineMarkdown(item)}</li>`).join('');
-                        blocks.push(`<${listType}>${items}</${listType}>`);
-                        listBuffer = [];
-                        listType = null;
-                    };
-
-                    const flushCodeBlock = () => {
-                        if (!codeBuffer.length) return;
-                        blocks.push(`<pre><code>${escapeHtml(codeBuffer.join('\n'))}</code></pre>`);
-                        codeBuffer = [];
-                    };
-
-                    for (const line of lines) {
-                        const trimmed = line.trim();
-
-                        if (trimmed.startsWith('```')) {
-                            flushParagraph();
-                            flushList();
-                            if (inCodeBlock) {
-                                flushCodeBlock();
-                                inCodeBlock = false;
-                            } else {
-                                inCodeBlock = true;
-                            }
-                            continue;
-                        }
-
-                        if (inCodeBlock) {
-                            codeBuffer.push(line);
-                            continue;
-                        }
-
-                        if (!trimmed) {
-                            flushParagraph();
-                            flushList();
-                            continue;
-                        }
-
-                        const headingMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
-                        if (headingMatch) {
-                            flushParagraph();
-                            flushList();
-                            const level = Math.min(4, headingMatch[1].length);
-                            blocks.push(`<h${level}>${renderInlineMarkdown(headingMatch[2])}</h${level}>`);
-                            continue;
-                        }
-
-                        const blockquoteMatch = trimmed.match(/^>\s?(.*)$/);
-                        if (blockquoteMatch) {
-                            flushParagraph();
-                            flushList();
-                            blocks.push(`<blockquote>${renderInlineMarkdown(blockquoteMatch[1])}</blockquote>`);
-                            continue;
-                        }
-
-                        const unorderedMatch = trimmed.match(/^[-*+]\s+(.*)$/);
-                        if (unorderedMatch) {
-                            flushParagraph();
-                            if (listType && listType !== 'ul') flushList();
-                            listType = 'ul';
-                            listBuffer.push(unorderedMatch[1]);
-                            continue;
-                        }
-
-                        const orderedMatch = trimmed.match(/^\d+\.\s+(.*)$/);
-                        if (orderedMatch) {
-                            flushParagraph();
-                            if (listType && listType !== 'ol') flushList();
-                            listType = 'ol';
-                            listBuffer.push(orderedMatch[1]);
-                            continue;
-                        }
-
-                        paragraph.push(trimmed);
-                    }
-
-                    flushParagraph();
-                    flushList();
-                    flushCodeBlock();
-
-                    return blocks.join('');
-                };
-
                 titleEl.textContent = plugin.name || '插件详情';
 
                 const baseInfoHtml = `
                     <div class="plugin-details-meta">
-                        ${plugin.version ? `<span>版本：${escapeHtml(plugin.version)}</span>` : ''}
-                        ${plugin.author ? `<span>作者：${escapeHtml(plugin.author)}</span>` : ''}
-                        ${plugin.category ? `<span>分类：${escapeHtml(plugin.category)}</span>` : ''}
+                        ${plugin.version ? `<span>版本：${escapeMarkup(plugin.version)}</span>` : ''}
+                        ${plugin.author ? `<span>作者：${escapeMarkup(plugin.author)}</span>` : ''}
+                        ${plugin.category ? `<span>分类：${escapeMarkup(plugin.category)}</span>` : ''}
                     </div>
-                    <div class="plugin-details-desc">${escapeHtml(plugin.description || '暂无简介')}</div>
+                    <div class="plugin-details-desc">${escapeMarkup(plugin.description || '暂无简介')}</div>
                 `;
 
                 // 构建功能列表
@@ -2995,12 +3077,12 @@
                 if (features.length > 0) {
                     const items = features.map(f => {
                         const cmds = Array.isArray(f.cmds) && f.cmds.length
-                            ? `<div class='plugin-feature-cmds'>命令：${escapeHtml(f.cmds.join('，'))}</div>`
+                            ? `<div class='plugin-feature-cmds'>命令：${escapeMarkup(f.cmds.join('，'))}</div>`
                             : '';
                         return `
                             <div class='plugin-feature-card'>
-                                <div class='plugin-feature-title'>${escapeHtml(f.explain || f.code || '未命名功能')}</div>
-                                <div class='plugin-feature-desc'>${escapeHtml(f.description || '')}</div>
+                                <div class='plugin-feature-title'>${escapeMarkup(f.explain || f.code || '未命名功能')}</div>
+                                <div class='plugin-feature-desc'>${escapeMarkup(f.description || '')}</div>
                                 ${cmds}
                             </div>
                         `;
@@ -3026,13 +3108,15 @@
                         docsHtml = `
                             <section class='plugin-details-section'>
                             <h3 class='plugin-details-section-title'>文档</h3>
-                            <div class='plugin-doc-content'>${renderMarkdown(content)}</div>
+                            <div class='plugin-doc-content'>${renderPluginMarkdown(content)}</div>
                             </section>
                         `;
                     }
                 } catch {}
 
+                setDetailActions(document.getElementById('plugin-detail-actions'), plugin, () => modal.classList.remove('show'));
                 bodyEl.innerHTML = baseInfoHtml + featuresHtml + docsHtml;
+                bodyEl.scrollTop = 0;
                 modal.classList.add('show');
             } catch (error) {
                 console.error('打开插件详情失败:', error);
@@ -3065,7 +3149,14 @@
     <script src="assets/file-drop.js"></script>
     <script src="assets/dashboard.js"></script>
     <script src="assets/studio-management.js"></script>
+    <script src="assets/studio-source.js"></script>
+    <script src="assets/studio-hub.js"></script>
     <script src="assets/studio-editor.js"></script>
+    <script src="assets/studio-sessions.js"></script>
+    <script src="assets/action-library.js"></script>
+    <script src="assets/studio-images.js"></script>
+    <script src="assets/action-assistant.js"></script>
+    <script src="assets/ai-settings.js"></script>
     <script src="assets/studio.js"></script>
     <script src="assets/plugin-market-ui.js"></script>
 </body>

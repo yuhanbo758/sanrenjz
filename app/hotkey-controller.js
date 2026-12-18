@@ -1,6 +1,6 @@
 'use strict';
 
-const ROLES = new Set(['global', 'pin', 'panel']);
+const ROLES = new Set(['global', 'pin', 'panel', 'action']);
 const MODIFIER_ORDER = ['Ctrl', 'Alt', 'Shift', 'Super', 'Command'];
 const MODIFIER_NAMES = { ctrl: 'Ctrl', control: 'Ctrl', alt: 'Alt', option: 'Alt', shift: 'Shift', win: 'Super', windows: 'Super', super: 'Super', command: 'Command', cmd: 'Command' };
 
@@ -68,7 +68,7 @@ class HotkeyController {
     register(role, accelerator, callback) {
         if (this.disposed || !ROLES.has(role)) return false;
         const previous = this.bindings.get(role);
-        if (accelerator === '' && role === 'panel') {
+        if (accelerator === '' && (role === 'panel' || role === 'action')) {
             if (!previous) return true;
             try { this.globalShortcut.unregister(previous.accelerator); } catch (_) { return false; }
             this.bindings.delete(role); return true;

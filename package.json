@@ -1,6 +1,6 @@
 {
   "name": "sanrenjz",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "三人聚智 —— 集快捷启动、实用工具、AI 助手、Python 程序管理与自动化工作流于一体的桌面效率平台。",
   "main": "main.js",
   "scripts": {
@@ -17,11 +17,11 @@
     "generate:plugins": "electron scripts/render-plugin-icons.js",
     "generate:icons": "electron scripts/render-plugin-icons.js",
     "test:plugins": "node scripts/validate-plugins.js && node tests/main-runtime-paths.test.js && node tests/plugin-store.test.js && node tests/plugin-window-ready.test.js && node tests/commander-router.test.js && node tests/commander-jev.test.js && node tests/plugin-market.test.js && node tests/ai-runtime.test.js && node tests/ai-provider-manager.test.js && node tests/opencode-runtime.test.js && node tests/opencode-profile.test.js && node tests/opencode-lifecycle.test.js && node tests/ai-document.test.js && node tests/ai-meeting.test.js",
-    "test:plugins:electron": "electron tests/electron-plugin-smoke.js && electron tests/password-manager-electron.test.js && electron tests/account-manager-electron.test.js && electron tests/ai-document-electron.test.js && electron tests/ai-meeting-electron.test.js",
+    "test:plugins:electron": "node tests/isolated-electron-runner.cjs tests/electron-plugin-smoke.js && electron tests/password-manager-electron.test.js && electron tests/account-manager-electron.test.js && electron tests/ai-document-electron.test.js && electron tests/ai-meeting-electron.test.js",
     "test:password-plugin": "electron tests/password-manager-electron.test.js",
     "test:account-plugin": "electron tests/account-manager-electron.test.js",
     "test:hooks": "node tests/windows-hook-runtime.test.js",
-    "test:plugin-management": "node tests/plugin-management.test.js && node tests/plugin-autostart.test.js && node tests/plugin-autostart.test.js --default-userdata && electron tests/plugin-management-electron.test.js",
+    "test:plugin-management": "node tests/plugin-management.test.js && node tests/plugin-autostart.test.js && node tests/plugin-autostart.test.js --default-userdata && node tests/isolated-electron-runner.cjs tests/plugin-management-electron.test.js",
     "test:plugins:gallery": "electron tests/electron-plugin-gallery.js",
     "test:plugins:icons": "electron tests/electron-icon-gallery.js",
     "preinstall": "echo \"检查Node.js环境...\"",

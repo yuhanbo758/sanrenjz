@@ -4,18 +4,25 @@
     sheet.id = 'file-actions';
     sheet.setAttribute('aria-labelledby','file-title');
     sheet.innerHTML = '<header><strong id="file-title">处理文件</strong><button type="button" aria-label="取消">×</button></header>' +
-        '<div class="file-summary"></div><section></section><p role="status"></p>';
+        '<div class="file-summary"></div><div class="file-ask"><input id="file-intent" maxlength="1600" aria-label="文件处理需求"><button type="button" id="file-assist">操作助手</button></div><section></section><p role="status"></p>';
     document.body.append(sheet);
     const status = sheet.querySelector('p'), choices = sheet.querySelector('section');
+    const intent = sheet.querySelector('#file-intent'), assist = sheet.querySelector('#file-assist');
+    intent.onkeydown = e => {
+        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+        e.preventDefault();
+        if (!e.repeat) assist.click();
+    };
     const picker = document.createElement('input');
     picker.type = 'file';
     picker.multiple = true;
     let version = 0, busy = false;
-    function reset() { version++; choices.replaceChildren(); sheet.querySelector('.file-summary').textContent = ''; }
+    function reset() { version++; intent.value = ''; assist.disabled = true; assist.onclick = null; choices.replaceChildren(); sheet.querySelector('.file-summary').textContent = ''; }
     sheet.oncancel = e => { if (busy) e.preventDefault(); };
     sheet.onclose = () => { if (!sheet.open) reset(); };
     sheet.querySelector('button').onclick = () => { if (!busy) sheet.close(); };
     async function present(paths) {
+        if (document.getElementById('action-desk')?.open) return window.actionDesk.files(paths);
         if (busy || document.querySelector('dialog[open]:not(#file-actions)')) return;
         reset();
         const ticket = version;
@@ -30,6 +37,25 @@
             summary.textContent = names.slice(0, 2).join('、') + (names.length > 2 ? ' 等' : '') + ' · ' + result.count + ' 个文件';
             summary.title = names.join('\n');
             status.textContent = result.choices.length ? '本地工具先预览。Python 程序另行确认，有权修改原件。' : '尚未安装可处理这些文件的工具。';
+            const send = async (action, name) => {
+                if (busy || ticket !== version) return;
+                busy = true;
+                status.textContent = '正在发送至' + name + '…';
+                try {
+                    const response = await ipc.invoke('host:files', paths, action);
+                    if (!response.success) throw new Error(response.error);
+                    if (response.searchKey) window.searchLibrary.record(response.searchKey);
+                    sheet.close();
+                    if (location.pathname.endsWith('search-window.html')) await ipc.invoke('hide-search-window', { restoreFocus: false });
+                    if (location.pathname.endsWith('super-panel.html')) await ipc.invoke('close-super-panel');
+                    if (window.loadPlugins) window.loadPlugins(true);
+                } catch (error) { status.textContent = error.message; }
+                finally { busy = false; }
+            };
+            intent.placeholder = paths.every(p=>/\.(xlsx|csv|tsv)$/i.test(p)) ? '例如，按编号去重并合并表格' :
+                paths.every(p=>/\.(png|jpe?g|bmp|webp)$/i.test(p)) ? '例如，缩至 1200 像素并转成 WebP' : '描述需求，或直接查看推荐操作';
+            assist.disabled = false;
+            assist.onclick = () => send({id:'assistant',goal:intent.value.trim()},'操作助手');
             for (const choice of result.choices) {
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -38,21 +64,7 @@
                 const detail = document.createElement('small');
                 detail.textContent = choice.name + '  ›';
                 button.append(detail);
-                button.onclick = async () => {
-                    if (busy || ticket !== version) return;
-                    busy = true;
-                    status.textContent = '正在发送至' + choice.name + '…';
-                    try {
-                        const response = await ipc.invoke('host:files', paths, choice.id);
-                        if (!response.success) throw new Error(response.error);
-                        window.searchLibrary.record(response.searchKey);
-                        sheet.close();
-                        if (location.pathname.endsWith('search-window.html')) await ipc.invoke('hide-search-window', { restoreFocus: false });
-                        if (location.pathname.endsWith('super-panel.html')) await ipc.invoke('close-super-panel');
-                        if (window.loadPlugins) window.loadPlugins(true);
-                    } catch (error) { status.textContent = error.message; }
-                    finally { busy = false; }
-                };
+                button.onclick = () => send(choice.id,choice.name);
                 choices.append(button);
             }
             choices.firstChild?.focus();

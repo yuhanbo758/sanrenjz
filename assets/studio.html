@@ -1,30 +1,96 @@
+<dialog id="studio-rust-preview" aria-labelledby="studio-rust-caption">
+    <div class="studio-line"><strong id="studio-rust-caption"></strong><button id="studio-rust-close">关闭</button></div>
+    <small>临时编译并运行，使用本机权限。输入与输出不写入项目。</small>
+    <label>标准输入<textarea id="studio-rust-stdin" rows="4" maxlength="20000" placeholder="可留空"></textarea></label>
+    <div class="studio-line">运行结果<button id="studio-rust-start" class="primary">编译并运行</button><button id="studio-rust-stop" hidden>停止</button></div>
+    <pre id="studio-rust-stdout" role="status"></pre>
+</dialog>
+<dialog id="studio-review">
+    <strong></strong>
+    <p>程序拥有本机权限。请核对入口和所有模块，只运行可信代码。</p>
+    <pre></pre>
+    <form method="dialog" class="studio-line"><button value="cancel" autofocus>停止修复</button><button value="run" class="primary">信任并运行本轮测试</button></form>
+</dialog>
 <aside class="studio-nav">
     <h2><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path fill="#4c65e7" d="M16 1 31 10 16 19 1 10Z"/><path fill="#18a69e" d="M1 16 5 13.6 16 20.4 27 13.6 31 16 16 25Z"/><path fill="#a0b1ff" d="M1 22 5 19.6 16 26.4 27 19.6 31 22 16 31Z"/></svg>AI 与工作流</h2>
     <button id="studio-chat-tab" aria-pressed="true">对话助手</button>
+    <button id="studio-action-entry"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8Z"/></svg>操作助手</button>
+    <button id="studio-hub-tab" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z M10 12l-2 2 2 2m4-4 2 2-2 2"/></svg>插件开发</button>
     <button id="studio-flow-tab" aria-pressed="false">图片工作流</button>
     <button id="studio-editor-tab" aria-pressed="false">工作流编辑器</button>
     <button id="studio-market-tab" aria-pressed="false">模板市场</button>
-    <hr>
-    <label>处理引擎<select id="studio-engine"><option value="codex">Codex CLI</option><option value="opencode">OpenCode CLI</option></select></label>
-    <div class="studio-line"><small id="studio-version">尚未检测</small><button id="studio-refresh">刷新</button></div>
-    <button id="studio-install" hidden>一键安装</button>
-    <label>模型<select id="studio-model"></select></label>
-    <small id="studio-help"></small>
-    <details id="studio-login" hidden><summary>如何登录 CLI？</summary><small>在本机终端中执行以下命令，按提示完成授权。配置共享 API 模型时可跳过。</small><code id="studio-command"></code></details>
-    <button id="studio-connect" hidden>读取 OpenCode 已连接模型</button>
-    <button id="studio-providers">共享供应商设置</button>
+    <div class="studio-switches">
+        <label>引擎<select id="studio-engine"><option value="codex">Codex CLI</option><option value="opencode">OpenCode CLI</option></select></label>
+        <label>模型<select id="studio-model"></select></label>
+    </div>
     <p id="studio-status" role="status"></p>
 </aside>
+<div class="studio-pane" id="studio-hub" hidden>
+    <header><strong>插件开发</strong><div class="hub-tabs">
+        <button data-view="projects">项目中心</button><button data-view="design">界面设计器</button><button data-view="templates">插件模板库</button>
+    </div></header>
+    <div class="studio-line hub-feedback"><small id="studio-hub-notice" role="status"></small>
+        <button id="studio-stop-build" hidden>停止生成</button>
+    </div>
+    <section id="studio-library">
+        <div class="studio-line">
+            <input id="studio-query" type="search" placeholder="搜索项目或插件名" aria-label="搜索开发项目">
+            <select id="studio-type" aria-label="程序类型"><option value="">全部类型</option><option value="tools">效率工具</option><option value="python">Python</option><option value="rust">Rust</option><option value="page">原生页面</option></select>
+            <select id="studio-stage" aria-label="开发状态"><option value="">全部状态</option><option value="draft">开发中</option><option value="failed">待修复</option><option value="installed">已安装</option><option value="missing">插件缺失</option><option value="chat">对话</option></select>
+            <button id="studio-reload">刷新</button>
+        </div>
+        <p id="studio-hub-info"></p>
+        <div id="studio-cards"></div>
+    </section>
+    <section id="studio-designer" hidden>
+        <div class="studio-line design-prompt">
+            <textarea id="studio-goal" rows="2" maxlength="1600" aria-label="插件需求" placeholder="描述你要做的工具，例如逐行去重，可勾选忽略空行，并为每行加上自定义前缀。"></textarea>
+            <button id="studio-recommend">AI 推荐类型</button>
+            <button id="studio-plan" class="primary">AI 设计界面</button>
+            <button id="studio-revert-plan" hidden>撤销布局</button>
+        </div>
+        <div id="studio-recommendation" class="studio-line" hidden><span></span><button id="studio-adopt">采用建议</button><button id="studio-dismiss">忽略</button></div>
+        <div class="studio-line">
+            <input id="studio-app-name" aria-label="插件名" maxlength="32" value="我的文本助手">
+            <select id="studio-platform" aria-label="生成类型"><option value="tools">效率工具</option><option value="python">Python 窗口</option></select>
+            <select id="studio-color" aria-label="主题颜色"><option value="blue">靛蓝</option><option value="teal">青绿</option><option value="violet">紫罗兰</option><option value="orange">橙色</option></select>
+            <button id="studio-live" aria-pressed="false">实时预览</button>
+            <button id="studio-reset-layout">重置</button>
+        </div>
+        <div class="studio-line design-actions"><label>处理逻辑 <select id="studio-behavior">
+            <option value="upper">转大写</option><option value="trim">去首尾空白</option><option value="copy">原样返回</option><option value="ai">AI 编写逻辑</option>
+        </select></label><small>生成独立新稿，保留原项目</small><button id="studio-build" class="primary">生成草稿</button></div>
+        <small id="studio-live-tip" role="status"></small>
+        <div class="design-work">
+            <aside><b>组件</b><small>拖入或点击添加</small><div id="studio-palette"></div></aside>
+            <div id="studio-canvas" aria-label="界面布局"></div>
+            <aside><b>组件属性</b><label>显示文字<input id="studio-caption" maxlength="64"></label>
+            <label id="studio-default-row">默认值<input id="studio-default" maxlength="120"></label>
+            <small id="studio-property-tip"></small>
+            <div class="studio-line"><button id="studio-up" aria-label="上移">↑</button><button id="studio-down" aria-label="下移">↓</button><button id="studio-remove-field">移除</button></div>
+            </aside>
+        </div>
+    </section>
+</div>
 <div class="studio-pane" id="studio-chat">
-    <header><strong>对话助手</strong><button id="studio-clear">＋ 新对话</button></header>
+    <header class="studio-project-bar">
+        <strong>对话助手</strong>
+        <select id="studio-projects" aria-label="当前模型的本地项目"><option value="">新项目</option></select>
+        <button id="studio-rename" disabled>重命名</button><button id="studio-delete" disabled>删除</button>
+        <button id="studio-clear">＋ 新对话</button>
+    </header>
+    <dialog id="studio-title-dialog"><form method="dialog">
+        <label>项目名称 <input id="studio-title" maxlength="48" required></label>
+        <button value="cancel" formnovalidate>取消</button><button class="primary" value="save">保存</button>
+    </form></dialog>
     <div id="studio-history" aria-live="polite"></div>
     <div id="studio-welcome">
-        <h2>今天想做点什么？</h2>
-        <p>从一个想法开始，或者接着打磨已有的插件。</p>
+        <h2>想用 AI 完成什么？</h2>
+        <p>直接提问、粘贴截图，或选择下面的任务开始。</p>
         <div class="studio-examples">
         <button data-mode="tools" data-example="做一个文本整理工具，支持去重、删除空行和字数统计。">生成效率工具</button>
         <button data-mode="python" data-example="做一个可以在摄氏度和华氏度之间换算的桌面小程序。">生成 Python 程序</button>
-        <button data-mode="rust" data-example="生成一个单文件 Rust 程序，把输入的英文转为大写并统计行数。">生成 Rust 程序</button>
+        <button data-mode="rust" data-example="生成一个 Rust 文本去重工具。每行一条，去掉首尾空白和空行，保留首次出现顺序，支持中文。只输出整理后的各行。">生成 Rust 程序</button>
         <button data-mode="plan" data-example="把一批图片缩放到 1200 像素，转为 WebP，再校验副本。">AI 选择插件</button>
         <button data-mode="edit" data-example="">修改已有插件</button>
         <button data-example="图片等比缩放到宽度 1200 像素，转 WebP，质量 85，按顺序编号，另存到新文件夹。" data-plan>生成图片工作流</button>
@@ -46,9 +112,9 @@
         </div>
         <div id="studio-existing" hidden>
             <div class="studio-line"><select id="studio-target" aria-label="要修改的插件"></select>
-                <button id="studio-test">本地检查</button><button id="studio-undo">恢复上一版</button></div>
-            <details><summary>查看将发送的入口源码</summary><pre id="studio-existing-source"></pre></details>
-            <details id="studio-sample" hidden><summary>输入样例，验证插件输出</summary>
+                <button id="studio-edit-code">编辑源码</button><button id="studio-export-zip">导出 ZIP</button><button id="studio-test">本地检查</button><button id="studio-undo">恢复上一版</button></div>
+            <details><summary>查看将发送的项目源码</summary><pre id="studio-existing-source"></pre></details>
+            <details id="studio-sample" hidden><summary>试运行已安装版本</summary>
                 <div class="studio-line"><input id="studio-sample-in" maxlength="1000" placeholder="输入文本" aria-label="输入样例">
                 <input id="studio-sample-out" maxlength="1000" placeholder="期望结果（选填）" aria-label="期望结果">
                 <button id="studio-sample-run">试运行已安装版</button></div>
@@ -56,16 +122,38 @@
             </details>
             <small id="studio-diagnostic" role="status"></small>
         </div>
-        <label id="studio-retry-label" hidden><input type="checkbox" id="studio-retry" checked> 检查失败时自动请求一次修复（可能计费）</label>
+        <div id="studio-retry-label" hidden>
+            <div class="studio-line">
+                <label id="studio-external-label" hidden title="允许生成需要第三方库的代码，安装前单独核对清单"><input type="checkbox" id="studio-external"> 允许第三方库</label>
+                <label><input type="checkbox" id="studio-multi"> 多文件项目</label>
+                <label><input type="checkbox" id="studio-retry" checked> 静态检查失败重试一次</label>
+                <label title="仅在用例为空时请求 AI 出题，确认后会额外调用一次模型"><input type="checkbox" id="studio-auto-cases"> AI 配套出题</label>
+                <label><input type="checkbox" id="studio-auto-test"> 生成后自动测试</label>
+            </div>
+            <details id="studio-cases-panel">
+                <summary>测试用例 · AI 生成与错误反馈</summary>
+                <textarea id="studio-cases" rows="2" maxlength="6000" aria-label="运行测试用例" placeholder="abc => ABC&#10;Hello => HELLO"></textarea>
+                <small>每行一例，最多 5 条。首次出题请核对后手动测试。只填输入可试运行，留空用 abc中文。用双引号保留空白或换行。</small>
+                <div class="studio-line"><button id="studio-suggest" disabled>AI 生成用例</button><button id="studio-trial">测试当前草稿</button><button id="studio-save-cases" hidden>保存用例</button><button id="studio-fix" hidden>将失败用例填入修改要求</button></div>
+                <div class="studio-line" id="studio-repair-bar" hidden>
+                    <button id="studio-repair" class="primary">AI 自动修复并复测</button>
+                    <select id="studio-repair-limit" aria-label="最多修复次数"><option value="1">最多 1 次</option><option value="2" selected>最多 2 次</option><option value="3">最多 3 次</option></select>
+                    <small>固定预期结果，通过后生成新稿</small>
+                </div>
+                <small id="studio-cases-tip" role="status"></small>
+                <pre id="studio-trial-result" role="status"></pre>
+            </details>
+        </div>
+        <div id="studio-pictures" class="picture-strip"></div>
         <textarea id="studio-input" rows="2" maxlength="10000" placeholder="描述问题，或从上方选择一个任务…" aria-label="聊天内容"></textarea>
         <div class="studio-line">
 
-            <small class="studio-key">Ctrl + Enter 发送</small><button id="studio-stop" hidden>停止</button>
+            <small class="studio-key">Ctrl + V 粘贴图片 · Ctrl + Enter 发送</small><button id="studio-stop" hidden>停止</button>
             <button id="studio-find" title="只查本地工具，不调用模型">找本地工具</button>
             <button id="studio-send" class="primary">发送</button>
         </div>
     </div>
-    <small>模型服务可能计费。编排会发送插件与操作名称。切换模型将清空本次对话和草稿。</small>
+    <small>对话和最新草稿在本机加密保存，按模型分组。模型服务可能计费，编排会发送插件与操作名称。</small>
 </div>
 <div class="studio-pane" id="studio-flow" hidden>
     <header><strong>图片工作流</strong><button id="studio-generate">用对话生成</button></header>
@@ -91,7 +179,7 @@
 </div>
 
 <div class="studio-pane" id="studio-editor" hidden>
-    <header><strong>工作流编辑器</strong><button id="studio-new">新建</button></header>
+    <header><strong>工作流编辑器</strong><button id="studio-runs">运行记录</button><button id="studio-new">新建</button></header>
     <div class="studio-line">
         <input id="studio-name" maxlength="48" placeholder="工作流名称" aria-label="工作流名称" value="我的工作流">
         <button id="studio-store">保存到本机</button><button id="studio-export">导出分享</button>

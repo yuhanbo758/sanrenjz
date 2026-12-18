@@ -19,7 +19,7 @@ function pluginPreload(folder, config) {
     const preload = config.preload ? path.join(folder, config.preload) : undefined;
     if (config.preload === 'preload.js' && (config.studioKind === 'rust' || config.category === 'Rust') && fs.existsSync(preload)) {
         const digest = crypto.createHash('sha256').update(fs.readFileSync(preload, 'utf8').replace(/\r\n/g, '\n')).digest('hex');
-        if (digest === 'ced25214a7efdf6384a9f3f61d97c45ab3a2fea8ddd9c6e1b6826c6ce0023d3f') {
+        if (digest === '70a3d0068c8d22c6fbcc00a2fd1852b99bceccf2ddd780e90a24a8027b8e4bdb' || digest === 'ced25214a7efdf6384a9f3f61d97c45ab3a2fea8ddd9c6e1b6826c6ce0023d3f') {
             return { preload: path.join(app.getAppPath(), 'assets/rust/preload.js'), additionalArguments: ['--sjz-rust-dir=' + folder] };
         }
     }

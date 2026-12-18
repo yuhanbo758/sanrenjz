@@ -1,0 +1,32 @@
+#merge-ai {--a:#255ac6;--s2:#f7f9fd;--bd:#dbe3ee;--mt:#596981}
+#merge-ai [hidden],#merge-ai [data-ai-close],#merge-ai [role=status]:empty {display:none!important}
+#merge-ai .ai-defaults {display:grid;grid-template-columns:minmax(135px,1fr) minmax(180px,2fr);gap:14px}
+#merge-ai .ai-defaults label {font-weight:600;color:#344054;min-width:0}
+#merge-ai .ai-defaults select {width:100%;display:block;margin-top:6px;font-weight:400;text-overflow:ellipsis}
+#merge-ai #ai-settings-help {margin:9px 0 14px}
+#merge-ai .ai-cli-row {display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+#merge-ai #ai-settings-version {color:#40629a;margin-right:auto;font-size:12px}
+#merge-ai #ai-settings-cli {font-size:14px}
+#merge-ai .ai-cli-row button {color:var(--a);border:1px solid #cad9f0;border-radius:7px;background:white;cursor:pointer;padding:6px 10px}
+#merge-ai button:hover:not(:disabled) {filter:brightness(.95)}
+#merge-ai button:disabled {opacity:.55;cursor:default}
+#merge-ai #ai-settings-login {background:#f6f8fc;border-radius:8px;padding:8px 10px;margin:9px 0}
+#merge-ai #ai-settings-command {user-select:text;flex:1;min-width:120px;white-space:pre-wrap;overflow-wrap:anywhere;color:#43536c;font:12px/1.55 Consolas,monospace}
+#merge-ai :is(#ai-settings-state,#ai-settings-note) {color:#285aa2;background:#eff5ff;border-radius:7px;padding:8px 10px;margin:9px 0 0;overflow-wrap:anywhere}
+#merge-ai #ai-settings-note {margin:0 0 10px;position:sticky;top:0;z-index:1}
+#merge-ai .ai-provider-head {padding:0;flex-wrap:wrap}
+#merge-ai .ai-provider-head h2 {border:0;padding:0;color:#1d314e;font-size:16px}
+#merge-ai .ai-provider-list {margin:0}
+#merge-ai .ai-provider-models {overflow:auto;max-height:108px;overflow-wrap:anywhere}
+#merge-ai .ai-provider-card-name {overflow-wrap:anywhere}
+#merge-ai .ai-provider-form {margin-top:14px}
+#merge-ai .ai-provider-form :is(input,textarea,select){box-sizing:border-box}
+#merge-ai .ai-provider-help,#merge-ai .ai-provider-field label,#merge-ai .ai-provider-status {font-size:12px}
+#merge-ai .ai-provider-model,#merge-ai .ai-provider-card-url {font-size:11px}
+#merge-ai .ai-provider-actions button {font-size:12px}
+@media(max-width:680px){#merge-ai .ai-defaults {grid-template-columns:1fr}}
+#merge-ai #ai-settings-login summary {cursor:pointer;color:#224d97}
+#merge-ai #ai-settings-login .ai-cli-row {padding-top:8px}
+#merge-ai #ai-settings-plugin-defaults {border-top:1px solid #e2e9f2;margin-top:14px;padding-top:7px}
+#merge-ai #ai-settings-plugin-defaults .ai-defaults {grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr))}
+#merge-ai .ai-provider-add,#merge-ai .ai-provider-save,#merge-ai #ai-settings-install {background:#2563eb;border-color:#2563eb;color:#fff}

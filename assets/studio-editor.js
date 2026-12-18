@@ -36,6 +36,7 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
                 for(const f of ['webp','png','jpg']) format.add(new Option(f,f));
                 format.value=s.format;format.onchange=()=>s.format=format.value;
             }
+            if (s.id==='workbook') window.createSheetFields(line,s);
             const move=n=>{[steps[i],steps[n]]=[steps[n],steps[i]];compose();};
             button(line,'上移',()=>move(i-1)).disabled=i===0;
             button(line,'下移',()=>move(i+1)).disabled=i===steps.length-1;
@@ -47,10 +48,10 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
         });
     }
     const draft=()=>({name:el('name').value.trim(),steps});
-    function load(flow,inputs=[]) {
+    function load(flow,inputs=[],text='') {
         if (running) throw Error('请先等待工作流结束。');
         el('name').value=flow.name;steps=structuredClone(flow.steps);
-        files(inputs);el('text').value='';el('log').textContent='';
+        files(inputs);el('text').value=text;el('log').textContent='';
         compose();page('editor');
     }
     const download=async flow=>{
@@ -101,7 +102,7 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
         if (steps.length>=16) throw Error('每个工作流最多 16 步。');
         const id=el('action').value;
         if (!id) return;
-        steps.push(id==='ai'?{id,prompt:''}:id==='image'?{id,width:1200,format:'webp'}:{id});
+        steps.push(id==='workbook'?{id,format:'xlsx',sheet:'',key:'',trim:false}:id==='ai'?{id,prompt:''}:id==='image'?{id,width:1200,format:'webp'}:{id});
         compose();
     });
     el('new').onclick=perform(()=>load({name:'我的工作流',steps:[]}));
@@ -143,7 +144,9 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
         const python=d.kind==='python',rust=d.kind==='rust';
         const card=bubble('assistant',d.name+' · '+(python?'Python 程序':rust?'Rust 程序':'效率工具')+'\n'+d.description+
             '\n'+(python||rust?'本机代码可以访问文件和系统，请核对后再运行。':'仅在信任下方源码时安装。'));
+        card.dataset.token=d.token;
         if (d.check) node('p',card,'第 '+d.round+' 稿 · '+(d.repaired?'已自动修复并复查 · ':'')+d.check.label);
+        if (d.imports?.length) node('p',card,'候选依赖 · '+d.imports.join('、')+' · 可在分析依赖中核对');
         if (d.before) {
             if (d.changes) {
                 node('p',card,'原生页面具有本机权限，更新插件可能覆盖本地改动。请核对每处变化。');
@@ -156,13 +159,32 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
         const detail=node('details',card);
         node('summary',detail,'查看源码 · '+(python?'main.py':rust?'main.rs':'index.html'));
         node('pre',detail,d.source);
-        if (d.check?.blocked) return;
+        for (const file of d.files||[]) {
+            const part=node('details',card);
+            node('summary',part,'sjz_parts/'+file.name+' · '+file.source.length+' 字符');
+            node('pre',part,file.source);
+        }
+        const extras=[];
+        function extra(text,fn,cls) {
+            const b=button(card,text,fn);
+            b.dataset.draft=d.token;
+            b.className=cls;
+            extras.push(b);
+        }
+        function actions() {
+            if (d.kind==='page') return;
+            if (d.design) extra('调整布局',()=>window.studio.redesign(d.design),'studio-redesign');
+            extra('编辑源码',()=>window.studio.editSource(d),'studio-code');
+            if (python||rust) extra('分析依赖',()=>window.studio.analyze(d),'studio-analyze');
+            if (!d.check?.blocked) extra('导出 ZIP',()=>window.studio.exportZip(d),'studio-zip');
+        }
+        if (d.check?.blocked) {actions();return;}
         const install=button(card,d.id?'备份并应用修改':'确认安装到'+(python?' Python 程序':rust?' Rust 程序':'效率工具'),async()=>{
             install.disabled=true;
             let result;
-            try { result=await call('draft-install',{token:d.token}); }
+            try { result=await window.studio.installDraft(d.token); }
             catch(e) {install.disabled=false;throw e;}
-            install.remove();
+            install.remove();view.remove();extras.forEach(b=>b.remove());
             node('p',card,(result.updated?'已备份并更新 · ':'已安装 · ')+result.folder);
             await window.studio.installed(d,result.id);
             button(card,'打开 '+d.name,async()=>{
@@ -170,13 +192,19 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
                 if (!r.success) throw Error(r.error||'请在程序页检查运行环境与依赖。');
             });
             button(card,'继续修改',()=>window.studio.edit(result.id));
+            if (d.kind!=='page') button(card,'导出 ZIP',()=>window.studio.exportZip({id:result.id,digest:result.digest}));
             await loadPlugins(true);
             el('history').scrollTop=el('history').scrollHeight;
         });
         install.dataset.draft=d.token;
         install.className='primary';
+        const view=button(card,python?'预览 Python 窗口':rust?'预览输入与输出':d.kind==='page'?'预览内联页面':'交互预览',()=>window.studio.previewDraft(d));
+        view.dataset.draft=d.token;
+        view.className='studio-preview';
+        actions();
+        if (d.previewError) node('p',card,d.previewError);
     }
-    el('rust').onclick=async()=>{
+    async function importRust() {
         const dialog=document.getElementById('rust-import');
         try {
             const d=await call('draft-rust');
@@ -191,6 +219,7 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
                     await call('draft-install',{token:d.token});
                     document.getElementById('search-box').value='';
                     await loadPlugins(true);
+                    document.querySelector('[data-engine=rust]').click();
                     showNotification('已添加 Rust 程序','双击卡片即可编译运行。','success');
                 } catch (e) {showNotification('添加失败',e.message,'error');}
             };
@@ -198,8 +227,8 @@ window.createStudioEditor=({el,call,ipc,page,bubble,suggestion,model,status})=>{
         } catch(e) {showNotification('添加失败',e.message,'error');}
     };
     files([]);
-    return {refresh,preview,plan:flow=>{
+    return {hasDraft:()=>!!(steps.length||paths.length||el('text').value||el('name').value!==el('name').defaultValue),load,refresh,preview,importRust,plan:(flow,inputs=[])=>{
         const item=bubble('assistant','待确认 · '+flow.name+'\n'+flow.steps.map(label).join(' → '));
-        suggestion(item,'检查并编辑步骤',perform(()=>load(flow)));
+        suggestion(item,'检查并编辑步骤',perform(()=>load(flow,inputs)));
     }};
 };

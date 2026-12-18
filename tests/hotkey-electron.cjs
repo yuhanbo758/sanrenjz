@@ -31,6 +31,10 @@ app.whenReady().then(async () => {
         const evaluate = expression => win.webContents.executeJavaScript(expression);
         await until(() => evaluate("Boolean(document.getElementById('use-alt-space-btn') && typeof captureHotkey==='function' && cachedPlugins?.length)").catch(() => false));
         if (phase === 'restart') {
+            check(registered.has('Ctrl+Alt+F8'),'重启恢复独立操作助手快捷键');
+            registered.get('Ctrl+Alt+F8')();
+            await until(()=>evaluate("document.getElementById('action-desk')?.open"));
+            check(!win.isVisible(),'助手可在隔离窗口打开');
             check(registered.has('Ctrl+Alt+F10'), '新进程保留用户选择，不强改 Alt+Space');
             check(JSON.parse(fs.readFileSync(path.join(profile,'settings.json'))).globalHotkey==='Ctrl+Alt+F10', '重启不改写保存值');
         } else {
@@ -77,6 +81,14 @@ app.whenReady().then(async () => {
             check(await evaluate("document.getElementById('super-panel-hotkey-input').value===''"),'超级面板快捷键可从界面清除');
             await evaluate("require('electron').ipcRenderer.invoke('save-settings',{superPanelHotkey:''})");
             check(!registered.has('Ctrl+Alt+F9'),'保存清除后释放超级面板快捷键');
+            check(await evaluate("document.getElementById('action-hotkey-input').value===''"),'旧设置不抢占新组合键');
+            const action=key=>evaluate("require('electron').ipcRenderer.invoke('save-settings',{actionHotkey:"+JSON.stringify(key)+"}).then(()=>'',e=>e.message)");
+            check((await action('Alt+Space')).includes('不能相同'),'助手不能与搜索使用同一个快捷键');
+            check(await action('Ctrl+Alt+F8')==='' && registered.has('Ctrl+Alt+F8'),'注册助手快捷键');
+            blocked.add('Ctrl+Alt+F7');
+            check((await action('Ctrl+Alt+F7')).includes('注册失败') && registered.has('Ctrl+Alt+F8'),'助手注册失败恢复原键');
+            check(await action('')==='' && !registered.has('Ctrl+Alt+F8'),'清空后释放助手快捷键');
+            check(await action('Ctrl+Alt+F8')==='','保存供重启验证');
             await evaluate("document.getElementById('change-hotkey-btn').click()");
             await until(() => evaluate("document.getElementById('change-hotkey-btn').textContent==='取消录入'"));
             registered.get('Alt+Space')();

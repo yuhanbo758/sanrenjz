@@ -39,7 +39,7 @@ function cargoEnv(dir,tools) {
     return {...process.env,CARGO_HOME:path.join(dir,'cargo'),CARGO_TARGET_DIR:path.join(dir,'target'),RUSTC:tools.rustc};
 }
 // 工作目录由宿主创建，插件只提供 main.rs，不能替换清单、构建脚本或 Cargo 配置。
-async function buildRust(root,id,source,signal,check=false) {
+async function buildRust(root,id,source,signal,check=false,files=[]) {
     if (!root) return;
     const data=current(root,id);
     if (!data) return;
@@ -47,6 +47,7 @@ async function buildRust(root,id,source,signal,check=false) {
     const dir=fs.mkdtempSync(path.join(data.dir,'build-'));
     try {
         for (const name of ['Cargo.toml','Cargo.lock']) fs.copyFileSync(path.join(data.dir,name),path.join(dir,name));
+        require('./studio-files').write(dir,files);
         fs.writeFileSync(path.join(dir,'main.rs'),source);
         await command(tools.cargo,['build','--frozen','--quiet'],dir,signal,{...cargoEnv(dir,tools),CARGO_HOME:path.join(data.dir,'cargo')});
         if (check) return true;

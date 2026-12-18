@@ -60,15 +60,47 @@ function planRename(files, options = {}) {
   return plan;
 }
 
+function exists(file) {
+  try { fs.lstatSync(file); return true; }
+  catch (error) { if (error.code==='ENOENT') return false; throw error; }
+}
+function identity(file) {
+  const s=fs.lstatSync(file,{bigint:true});
+  if (!s.isFile()) throw Error('仅支持普通文件。');
+  return [s.dev,s.ino,s.birthtimeNs,s.mtimeNs,s.size].join(':');
+}
+
+function receipt(plan) {
+  if (!Array.isArray(plan)||!plan.length||plan.length>MAX_FILES) throw Error('没有有效计划。');
+  return {id:crypto.randomUUID(),time:Date.now(),rows:plan.map(({from,to})=>{
+    if (!path.isAbsolute(from)||path.dirname(from)!==path.dirname(to)) throw Error('仅支持同目录改名。');
+    return {from,to,folder:fs.realpathSync(path.dirname(from)),fingerprint:identity(from)};
+  })};
+}
+function reversePlan(record) {
+  return record.rows.map(({from,to,folder,fingerprint})=>{
+    if (!path.isAbsolute(to)||path.dirname(from)!==path.dirname(to)||folder!==fs.realpathSync(path.dirname(to))||
+        identity(to)!==fingerprint) throw Error('文件或目录已变化，不能恢复：'+path.basename(to));
+    const {size,mtimeMs}=fs.lstatSync(to);
+    return {from:to,to:from,before:path.basename(to),after:path.basename(from),size,mtimeMs};
+  });
+}
+function move(from,to) {
+  if (exists(to)) throw Error('目标已存在，已停止：'+to);
+  fs.renameSync(from,to);
+}
+
 function executeRename(plan) {
   if (!Array.isArray(plan) || !plan.length) throw new Error('没有待执行的预览计划');
   const sources = new Set(plan.map(row => key(row.from)));
+  if (sources.size!==plan.length) throw Error('源文件重复。');
   const destinations = new Set();
   for (const row of plan) {
-    const stat = fs.statSync(row.from);
+    if (path.dirname(row.from)!==path.dirname(row.to)) throw Error('仅支持同目录改名。');
+    const stat = fs.lstatSync(row.from);
     if (!stat.isFile() || stat.size !== row.size || stat.mtimeMs !== row.mtimeMs) throw new Error(`源文件已变化，请重新预览：${row.before}`);
     const target = key(row.to);
-    if (destinations.has(target) || (fs.existsSync(row.to) && !sources.has(target))) throw new Error(`目标文件冲突，请重新预览：${row.after}`);
+    if (destinations.has(target) || (exists(row.to) && !sources.has(target))) throw new Error(`目标文件冲突，请重新预览：${row.after}`);
     destinations.add(target);
   }
   const staged = [];
@@ -78,15 +110,15 @@ function executeRename(plan) {
     for (const row of plan) {
       let temp;
       do { temp = path.join(path.dirname(row.from), `.sanrenjz-rename-${crypto.randomUUID()}.tmp`); } while (fs.existsSync(temp));
-      fs.renameSync(row.from, temp);
+      move(row.from, temp);
       staged.push({ ...row, temp });
     }
-    for (const row of staged) { fs.renameSync(row.temp, row.to); completed.push(row); }
+    for (const row of staged) { move(row.temp, row.to); completed.push(row); }
     return plan.length;
   } catch (error) {
     const rollbackErrors = [];
-    for (const row of completed.reverse()) try { fs.renameSync(row.to, row.temp); } catch (failure) { rollbackErrors.push(failure.message); }
-    for (const row of staged.reverse()) if (fs.existsSync(row.temp)) try { fs.renameSync(row.temp, row.from); } catch (failure) { rollbackErrors.push(failure.message); }
+    for (const row of completed.reverse()) try { move(row.to, row.temp); } catch (failure) { rollbackErrors.push(failure.message); }
+    for (const row of staged.reverse()) if (fs.existsSync(row.temp)) try { move(row.temp, row.from); } catch (failure) { rollbackErrors.push(failure.message); }
     throw new Error(rollbackErrors.length ? `${error.message}；回滚未完成：${rollbackErrors.join('；')}` : error.message);
   }
 }
@@ -107,4 +139,4 @@ async function checksum(files) {
   return result;
 }
 
-module.exports = { collect, planRename, executeRename, checksum };
+module.exports = { collect, planRename, executeRename, receipt, reversePlan, checksum };

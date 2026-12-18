@@ -2,11 +2,11 @@
   "pluginName": "余汉波AI助手",
   "description": "工具优先的智能总指挥，自动检索本地插件，必要时再调用 AI",
   "version": "1.8.4",
-  "updateDate": "2026-11-13",
+  "updateDate": "2026-12-18",
   "author": "余汉波",
   "category": "效率工具",
   "main": "index.html",
-  "logo": "logo.png",
+  "logo": "logo.ico",
   "preload": "preload.js",
   "features": [
     {

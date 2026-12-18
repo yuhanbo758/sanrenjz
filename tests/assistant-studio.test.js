@@ -15,7 +15,7 @@ function config(baseUrl) {
 
 test('模型目录按协议和能力筛选，改变地址后旧选择不可复用',async()=>{
     const catalog = config('https://example.com/v1');
-    const assistant = createAssistant({root:os.tmpdir(),getConfig:()=>catalog,getSecret:()=>assert.fail('不应读取密钥'),discover:async()=>({file:'fixture',version:'1'})});
+    const assistant = createAssistant({root:os.tmpdir(),getConfig:()=>catalog,getSecret:()=>assert.fail('不应读取密钥'),loginModels:()=>[],discover:async()=>({file:'fixture',version:'1'})});
     assert.equal(routes(catalog,'opencode').length,3);
     const {models}=await assistant.handle('status',{engine:'codex'});
     assert.equal(models.length,1);
@@ -56,7 +56,7 @@ test('本机真实 CLI 使用回环模拟模型，不向外部模型发请求',{
         q.on('data',c=>chunks.push(c));
         q.on('end',()=>{
             const payload=JSON.parse(Buffer.concat(chunks).toString());
-            requests.push({url:q.url,model:payload.model,authorized:q.headers.authorization==='Bearer dummy'});
+            requests.push({url:q.url,model:payload.model,image:JSON.stringify(payload).includes('data:image/'),authorized:q.headers.authorization==='Bearer dummy'});
             r.writeHead(200,{'Content-Type':'text/event-stream'});
             if (q.url.endsWith('chat/completions')) {
                 for (const delta of [{role:'assistant',content:'TEST_OK'},{}]) {
@@ -94,7 +94,28 @@ test('本机真实 CLI 使用回环模拟模型，不向外部模型发请求',{
         assert(status.version);
         const {text}=await assistant.handle('chat',{engine,route:status.models[0].id,messages:[{role:'user',content:'请回复 TEST_OK'}]});
         assert.equal(text,'TEST_OK');
+        const messages=[{role:'user',content:'请看图片后回复 TEST_OK'}];
+        const pictures=[fs.readFileSync(path.resolve(__dirname,'../build/icon.png'))];
+        const visual=await assistant.handle('chat',{engine,route:status.models[0].id,messages,pictures});
+        assert.equal(visual.text,'TEST_OK');
+        assert.equal(typeof messages[0].content,'string');
+        assert(requests.at(-1).image,engine+' 应将图片传给模型');
     }
     assert(requests.some(x=>x.model==='demo-responses' && x.url==='/v1/responses' && x.authorized));
     assert(requests.some(x=>x.model==='demo-openai' && x.url==='/v1/chat/completions' && x.authorized));
+});
+
+test('Codex 只显示当前 CLI 目录中公开的登录模型，缓存损坏时保留跟随默认选项',async t=>{
+    const root=fs.mkdtempSync(path.join(os.tmpdir(),'sjz-models-'));
+    const file=path.join(root,'models_cache.json');
+    t.after(()=>{fs.unlinkSync(file);fs.rmdirSync(root);});
+    const {codexModels}=require('../app/assistant');
+    fs.writeFileSync(file,JSON.stringify({models:[{slug:'demo',visibility:'list'},{slug:'secret',visibility:'hide'},
+        {slug:'-bad',visibility:'list'},{slug:'demo',visibility:'list'}]}));
+    const ai=createAssistant({root,getConfig:()=>null,native:{},discover:async()=>({version:'1',file:'fixture'}),loginModels:()=>codexModels(root)});
+    const {models}=await ai.handle('status',{engine:'codex'});
+    assert.deepEqual(models.map(m=>m.label),['Codex 登录 / demo']);
+    fs.writeFileSync(file,'{');
+    assert.deepEqual((await ai.handle('status',{engine:'codex'})).models,[]);
+    await assert.rejects(ai.handle('chat',{engine:'codex',route:models[0].id}),/刷新/);
 });

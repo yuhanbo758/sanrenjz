@@ -1,5 +1,4 @@
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const assert = require('node:assert/strict');
 const { app, dialog, session, shell } = require('electron');
@@ -8,7 +7,8 @@ const RealManager = require('../app/software_manager');
 const pythonModule = require('../app/python-manager');
 const environmentModule = require('../app/python-environment');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sanrenjz-设置优化 空格-'));
+const root = process.env.SJZ_TEST_PROFILE;
+assert(root, '请使用 merged-settings-polish.test.js 启动');
 process.env.APPDATA = path.join(root, 'isolated-legacy-profiles');
 require('../app/migration-manager').MigrationManager.prototype.detectInstallations = () => [];
 const profile = path.join(root, 'profile');
@@ -131,8 +131,9 @@ require('../main');
         check(counts.inspections === 0 && counts.discoveries === 0, '浏览 Python 设置不隐式检测环境');
         check(await evaluate("document.getElementById('save-settings-btn').textContent.trim()==='完成'"), '立即保存的环境页使用完成按钮');
         const navigation = await evaluate("(() => {const states=[]; for(const [target,key] of [['merge-python','ArrowUp'],['plugins','Home'],['general','ArrowDown'],['shortcuts','End'],['merge-migration','ArrowUp']]){const tab=document.querySelector(`.sidebar-item[data-target=\"${target}\"]`);tab.focus();tab.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));states.push(document.querySelector('.settings-tab-content.active').id);}return states;})()");
-        check(navigation.join(',') === 'plugins,general,shortcuts,merge-migration,merge-python', '设置侧边栏方向键与 Home/End 包含新增数据导入页');
+        check(navigation.join(',') === 'plugins,general,shortcuts,merge-migration,merge-rust', '设置侧边栏方向键与 Home/End 包含新增数据导入页');
 
+        await click('python-settings-tab');
         discoverMode = 'pending';
         await click('python-discover');
         await until(() => Boolean(discoverResolve), '检查环境请求没有发出');
@@ -249,4 +250,3 @@ require('../main');
     }
 })().catch(error => { console.error(error); app.exit(1); });
 setTimeout(() => { console.error('设置体验验收超时'); app.exit(2); }, 80000).unref();
-app.once('quit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} });

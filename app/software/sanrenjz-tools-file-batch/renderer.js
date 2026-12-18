@@ -64,16 +64,16 @@ $('#rnPreview').onclick = () => {
     status('#rnBar', `预览完成，${plan.length} 个文件待重命名`, 'ok');
   } catch (error) { invalidate(); status('#rnBar', error.message, 'err'); }
 };
-$('#rnExec').onclick = () => {
+$('#rnExec').onclick = async () => {
   if (!plan?.length || busy) return;
   if (!window.confirm(`确认按预览结果重命名 ${plan.length} 个文件？`)) return;
   setBusy(true);
   try {
-    const count = api.batch.executeRename(plan);
+    const {count,warning} = await api.batch.executeRename(plan);
     sourcePaths = sourcePaths.filter(item => !files.includes(item));
     refreshSources();
     $('#rnTable').innerHTML = '<div class="empty"><span>重命名完成，重新添加文件可继续处理</span></div>';
-    status('#rnBar', `已重命名 ${count} 个文件`, 'ok'); toast('重命名完成');
+    status('#rnBar', `已重命名 ${count} 个文件 ${warning||'· 可在撤销与恢复中找回原名'}`, 'ok'); toast('重命名完成');
   } catch (error) { invalidate(); status('#rnBar', error.message, 'err'); }
   finally { setBusy(false); }
 };
@@ -100,3 +100,49 @@ $('#csExport').onclick = () => {
   if (!result.cancelled) toast('清单已导出');
 };
 window.addEventListener('plugin-enter', event => { const id = event.detail?.toolId; if (id) showTool(id); });
+
+const recovery=$('#rnDialog'),records=$('#rnRecords'),notice=$('#rnNotice');
+async function previewUndo(){
+  const id=records.value;
+  $('#rnRestore').disabled=true;
+  $('#rnUndoPlan').textContent='';
+  if (!id) {notice.textContent='暂无可恢复的记录。';return;}
+  try {
+    const rows=await api.batch.previewUndo(id);
+    if (records.value!==id) return;
+    $('#rnUndoPlan').textContent=rows.map(r=>r.from+'\n→ '+r.to).join('\n\n');
+    notice.textContent='仅恢复名称。文件已变化、原名被占用或目录已更换时会停止整批操作。';
+    $('#rnRestore').disabled=false;
+  } catch(e) {notice.textContent=e.message;}
+}
+records.onchange=previewUndo;
+$('#rnHistory').onclick=async()=>{
+  if (busy) return;
+  try {
+    const data=await api.batch.history();
+    records.replaceChildren();
+    for (const item of data.items) records.add(new Option(new Date(item.time).toLocaleString()+' · '+item.count+' 个文件 · '+item.first,item.id));
+    recovery.showModal();
+    await previewUndo();
+    if (data.notice) notice.textContent+=data.notice;
+  } catch(e) {toast(e.message);}
+};
+$('#rnClose').onclick=()=>recovery.close();
+recovery.oncancel=e=>{if(busy)e.preventDefault();};
+$('#rnForget').onclick=async()=>{
+  if (busy||!confirm('清空全部改名记录？不改变文件，清空后不能再撤销。')) return;
+  try {await api.batch.clearHistory();records.replaceChildren();await previewUndo();}
+  catch(e) {notice.textContent=e.message;}
+};
+$('#rnRestore').onclick=async()=>{
+  if (busy||!records.value||!confirm('确认将本批文件恢复为预览中的原名？')) return;
+  setBusy(true);records.disabled=true;
+  try {
+    const {count,warning}=await api.batch.undo(records.value);
+    recovery.close();
+    sourcePaths=sourcePaths.filter(item=>!files.includes(item));
+    refreshSources();
+    status('#rnBar','已恢复 '+count+' 个文件的原名。'+warning,'ok');
+  } catch(e) {notice.textContent=e.message;}
+  finally {records.disabled=false;setBusy(false);}
+};

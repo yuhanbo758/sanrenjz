@@ -3,7 +3,8 @@ const assert=require('assert');
 const path=require('path');
 const fs=require('fs');
 const os=require('os');
-const profile=fs.mkdtempSync(path.join(os.tmpdir(),'sanrenjz-plugin-smoke-'));
+const profile=process.env.SJZ_TEST_PROFILE;
+assert(profile,'请使用 tests/isolated-electron-runner.cjs 启动');
 process.env.SANRENJZ_USER_DATA=profile;
 process.env.SANRENJZ_TEST_HIDDEN='1';
 app.setPath('userData',profile);
@@ -14,7 +15,6 @@ function finish(success,error){
   fs.writeFileSync(reportFile,JSON.stringify({success,isolatedProfile:true,offscreenHitTesting:true,cases,error:error?.stack||String(error||'')},null,2));
   app.exit(success?0:1);
 }
-app.once('quit',()=>{try{fs.rmSync(profile,{recursive:true,force:true})}catch(_){}});
 const {catalog}=require('../scripts/plugin-market/catalog');
 const memory=new Map();
 memory.set('AI 共享配置中心:runtime-config',{schemaVersion:1,providers:[
@@ -31,6 +31,8 @@ ipcMain.handle('plugin-storage-remove-async',(_e,name,key)=>{memory.delete(`${na
 ipcMain.handle('plugin-secret-get',()=> 'mock-key');ipcMain.handle('plugin-secret-set',()=>true);ipcMain.handle('plugin-secret-remove',()=>true);
 ipcMain.handle('ai-opencode-list-models',()=>[{id:'openai',name:'OpenAI',transport:'opencode',source:'opencode',managed:true,baseUrl:'opencode://openai',models:[{id:'gpt-codex',label:'GPT Codex',capabilities:['text','vision']}]}]);
 ipcMain.handle('register-plugin-features',()=>true);
+let dataScope='catalog';
+ipcMain.handle('get-plugin-data-directory',()=>path.join(profile,'plugin-data',dataScope));
 for(const channel of ['toggle-plugin-pin-window','minimize-plugin-window','create-plugin-indicator-window','close-plugin-indicator-window'])ipcMain.handle(channel,()=>false);
 
 // 记录总指挥实际发出的 IPC 参数，用于验证首次执行与再次打开的费用安全边界。
@@ -102,17 +104,23 @@ async function inspectAssistantHistory(){
     const actions=[...document.querySelectorAll('.message')].map(node=>[...node.querySelectorAll('.message-actions button')].map(button=>({label:button.getAttribute('aria-label'),text:button.textContent,icon:Boolean(button.querySelector('svg'))})));
     const saved=window.services.getConversations();
     newChat();
+    const readTools=window.services.getToolConversations;
+    window.services.getToolConversations=async()=>{throw Error('隔离测试：工具记录损坏')};
+    await showChatHistory();
+    const partial=document.querySelectorAll('#historyList .history-open').length===1&&document.querySelector('#clearHistoryButton').disabled&&document.querySelector('#historyCount').textContent.includes('未能读取');
+    window.services.getToolConversations=readTools;
     await showChatHistory();
     const historyRows=document.querySelectorAll('#historyList .history-item').length;
     document.querySelector('#historyList .history-open').click();
     const restored=document.querySelectorAll('.message').length;
     document.querySelector('.ai-message .withdraw-button').click();
     const afterWithdraw=window.services.getConversations().find(item=>item.id===saved.at(-1).id)?.messages.length;
-    return{actions,savedCount:saved.at(-1)?.messages.length,historyRows,restored,afterWithdraw};
+    return{actions,partial,savedCount:saved.at(-1)?.messages.length,historyRows,restored,afterWithdraw};
   })()`);
   win.destroy();
   assert.deepStrictEqual(errors,[],'助手聊天和历史页面不应有渲染错误');
   assert.deepStrictEqual(state.actions,Array(2).fill([{label:'复制消息',text:'',icon:true},{label:'撤回消息',text:'',icon:true}]));
+  assert(state.partial,'工具缓存不可读时仍可恢复普通聊天，并且禁止清空历史');
   assert.strictEqual(state.savedCount,2,'发送后应自动保存用户消息和回复');
   assert.ok(state.historyRows>=1,'历史记录应显示自动保存的会话');
   assert.strictEqual(state.restored,2,'点击历史记录应恢复聊天气泡');
@@ -267,6 +275,6 @@ async function inspectPersistentPluginLayout(){
 app.whenReady().then(async()=>{try{
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_details,callback)=>callback({cancel:true}));
   for(const plugin of catalog){for(const [w,h] of [[900,650],[1180,760],[1440,900]])await inspect(plugin,w,h)}
-  for(const [name,check] of [['commander-delegation',inspectCommanderDelegation],['assistant-history',inspectAssistantHistory],['assistant-history-management',inspectAssistantHistoryManagement],['jev-every-question',inspectJevEveryQuestion],['opencode-import',inspectOpenCodeImport],['persistent-plugin-layout',inspectPersistentPluginLayout]]){await check();cases.push({name,success:true})}
+  for(const [name,check] of [['commander-delegation',inspectCommanderDelegation],['assistant-history',inspectAssistantHistory],['assistant-history-management',inspectAssistantHistoryManagement],['jev-every-question',inspectJevEveryQuestion],['opencode-import',inspectOpenCodeImport],['persistent-plugin-layout',inspectPersistentPluginLayout]]){dataScope=name;await check();cases.push({name,success:true})}
   console.log(`Electron smoke passed: ${catalog.length} plugins x 3 window sizes + commander delegation + assistant history management + Jev every question + OpenCode import + persistent plugin layout`);finish(true)
 }catch(error){console.error(error);finish(false,error)}});

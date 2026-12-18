@@ -138,6 +138,8 @@ const assistant = createAssistant({
     getSecret: id => readPluginSecrets(shared)['provider:' + id]
 });
 let activeWorkflow, studioService;
+const imageInputs=require(path.join(hostModules,'studio-images'));
+const studioPictures=imageInputs.createPictures({dialog,nativeImage,window:()=>mainWindow,temp:app.getPath('temp')});
 async function exclusiveWorkflow(action) {
     if (activeWorkflow) throw new Error('已有工作流在运行');
     activeWorkflow = new AbortController();
@@ -605,6 +607,7 @@ const defaultSettings = {
     rightClickDelay: 350, // 右键长按延迟时间（毫秒），降低普通右键误触概率
     // 超级面板快捷键（为空则不注册）
     superPanelHotkey: '',
+    actionHotkey: '',
     customPluginDataPath: null // 自定义插件数据存储路径
 };
 
@@ -2248,6 +2251,29 @@ ipcMain.handle('get-plugin-management-list', async () => {
 
 // 隐藏只影响主界面卡片；搜索、超级面板和管理列表继续使用完整插件目录。
 const { handleFiles, checkFiles } = require(app.isPackaged ? path.join(process.resourcesPath, 'app', 'file-actions.js') : './app/file-actions');
+async function openActionDesk(data = {}) {
+    const win = mainWindow;
+    if (!win || win.isDestroyed() || win.webContents.getURL().split(/[?#]/)[0] !== require('url').pathToFileURL(path.join(__dirname, 'index.html')).href) {
+        throw new Error('请等待主窗口加载完成。');
+    }
+    if (!mergedAcceptance && process.env.SANRENJZ_TEST_HIDDEN !== '1') {
+        if (win.isMinimized()) win.restore();
+        win.show();
+        win.focus();
+    }
+    // 等待主窗口确认接收，避免关闭搜索窗口后丢失用户输入。
+    const accepted = await win.webContents.executeJavaScript('window.actionDesk?.open(' + JSON.stringify(data) + ')');
+    if (!accepted) throw new Error('请先完成主窗口中正在进行的操作。');
+}
+
+function registerActionShortcut(hotkey) {
+    return hotkeyController.register('action', hotkey, () => {
+        openActionDesk().catch(error => sendRendererEvent('notify', {
+            title: '操作助手', message: error.message, type: 'warning'
+        }));
+    });
+}
+
 ipcMain.handle('host:files', async (event, paths, action) => {
     const host = [mainWindow, searchWindow, superPanelWindow].find(win =>
         win && !win.isDestroyed() && win.webContents === event.sender);
@@ -2261,6 +2287,9 @@ ipcMain.handle('host:files', async (event, paths, action) => {
     if (action === undefined) {
         const result = await handleFiles(pluginManager, paths);
         if (!result.success) return result;
+        if (require(path.join(hostModules,'studio-actions.js')).sheets(paths)) {
+            result.choices.unshift({id:'table-workflow',name:'操作助手',label:'按表头合并、去重并另存'});
+        }
         for (const item of mergedHost.python.fileHandlers(paths)) {
             result.choices.push({ id:item.id, name:item.name, label:'用 Python 程序处理' });
         }
@@ -2273,6 +2302,17 @@ ipcMain.handle('host:files', async (event, paths, action) => {
     if (fileTransfers.has(host)) return { success: false, error: '请等待上一批文件处理完成。' };
     fileTransfers.add(host);
     try {
+        if (action === 'table-workflow') {
+            const files = await checkFiles(paths);
+            if (!require(path.join(hostModules,'studio-actions.js')).sheets(files)) throw Error('请选择 1 至 30 份 XLSX、CSV 或 TSV 文件。');
+            await openActionDesk({ paths: files, preset: 'workbook' });
+            return {success:true};
+        }
+        if (action?.id === 'assistant') {
+            if (!Array.isArray(paths) || typeof action.goal !== 'string' || action.goal.length > 1600) throw Error('请输入 1600 字以内的需求。');
+            await openActionDesk({ paths: paths.length ? await checkFiles(paths) : [], goal: action.goal });
+            return {success:true};
+        }
         if (action === 'image-workflow') {
             const files = await checkFiles(paths);
             if (!mainWindow || mainWindow.isDestroyed()) throw new Error('请打开主窗口后重试。');
@@ -2303,17 +2343,46 @@ ipcMain.handle('host:files', async (event, paths, action) => {
     finally { fileTransfers.delete(host); }
 });
 
+// 改名记录包含本地路径，只允许内置批处理插件自身读写，独立加密保存。
+ipcMain.handle('batch:journal', (event, entries) => {
+    const win = pluginManager?.pluginWindows.get('文件批处理中心');
+    if (!win || win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== event.sender.mainFrame ||
+        event.senderFrame.url.split(/[?#]/)[0] !== require('url').pathToFileURL(path.join(pluginManager.pluginDir,'sanrenjz-tools-file-batch','index.html')).href)
+        throw Error('仅限文件批处理中心使用。');
+    if (!safeStorage.isEncryptionAvailable() || safeStorage.getSelectedStorageBackend?.()==='basic_text') throw Error('系统加密不可用。');
+    const target = path.join(app.getPath('userData'),'batch-undo.sjz');
+    if (fs.existsSync(target)) {
+        const stat = fs.lstatSync(target);
+        if (!stat.isFile() || stat.size > 20*1024*1024) throw Error('恢复记录异常。');
+    }
+    if (entries === undefined) return fs.existsSync(target) ? JSON.parse(safeStorage.decryptString(fs.readFileSync(target))) : [];
+    if (!Array.isArray(entries) || entries.length > 5) throw Error('恢复记录不合法。');
+    const data = safeStorage.encryptString(JSON.stringify(entries));
+    if (data.length > 20*1024*1024) throw Error('恢复记录过大。');
+    const tmp = target + '.' + require('crypto').randomUUID();
+    try {
+        fs.writeFileSync(tmp, data, {flag:'wx',mode:0o600});
+        fs.renameSync(tmp,target);
+    } finally { fs.rmSync(tmp,{force:true}); }
+    return true;
+});
+
 ipcMain.handle('studio:request', async (event, op, request = {}) => {
     const sender = event.sender;
     if (!mainWindow || mainWindow.isDestroyed() || sender !== mainWindow.webContents || event.senderFrame !== sender.mainFrame ||
         event.senderFrame.url !== require('url').pathToFileURL(path.join(__dirname,'index.html')).href) return {error:'仅限应用主界面使用。'};
     const progress = value => { if (!sender.isDestroyed()) sender.send('studio:progress',op,value); };
     try {
+        if (op==='picture-paste'||op==='picture-save') return await studioPictures.handle(op,request);
+        if (request.pictures!==undefined) {
+            if (!['chat','draft-create','flow-plan','flow-assist'].includes(op)) throw Error('当前操作不接收图片。');
+            request.pictures=imageInputs.validate(request.pictures,nativeImage);
+        }
         if (op === 'cancel') studioService?.cancelCheck();
         if (op === 'stop-workflow') { activeWorkflow?.abort(); studioService?.stop(); return {}; }
         if (/^(draft|flow)-/.test(op)) {
             studioService ||= require(path.join(hostModules,'studio-service.js')).createStudioService({
-                host:mergedHost,manager:()=>pluginManager,assistant,dialog,window:()=>mainWindow,
+                host:mergedHost,manager:()=>pluginManager,assistant,dialog,clipboard:require('electron').clipboard,storage:safeStorage,window:()=>mainWindow,
                 backups:path.join(app.getPath('userData'),'studio-backups'),
                 assets:path.join(__dirname,'assets'),icons:path.join(app.isPackaged?process.resourcesPath:__dirname,'build'),
                 notify:jobs=>sendRendererEvent('studio:jobs',jobs),exclusive:exclusiveWorkflow
@@ -3127,7 +3196,7 @@ ipcMain.handle('get-settings', () => {
 });
 
 ipcMain.handle('hotkey:begin-capture', (event, sessionId) => {
-    if (event.sender !== mainWindow?.webContents || typeof sessionId !== 'string' || !/^(global|pin|super-panel)-hotkey-input:\d+$/.test(sessionId)) throw new Error('快捷键录入来源无效');
+    if (event.sender !== mainWindow?.webContents || typeof sessionId !== 'string' || !/^(global|pin|super-panel|action)-hotkey-input:\d+$/.test(sessionId)) throw new Error('快捷键录入来源无效');
     return hotkeyController.beginCapture(sessionId);
 });
 ipcMain.handle('hotkey:end-capture', event => {
@@ -3143,15 +3212,15 @@ ipcMain.handle('save-settings', (event, settings) => {
     try {
         const currentSettings = loadSettings({ strict: true });
         const requested = { ...currentSettings, ...settings };
-        for (const key of ['globalHotkey', 'pinHotkey', 'superPanelHotkey']) {
+        for (const key of ['globalHotkey', 'pinHotkey', 'superPanelHotkey', 'actionHotkey']) {
             if (typeof requested[key] !== 'string') throw new Error('快捷键格式无效');
             requested[key] = requested[key].trim();
         }
         if (!requested.globalHotkey || !requested.pinHotkey) throw new Error('全局快捷键和钉住快捷键不能为空');
-        const activeKeys = [requested.globalHotkey, requested.pinHotkey, requested.superPanelHotkey].filter(Boolean).map(key => key.toLowerCase());
-        if (new Set(activeKeys).size !== activeKeys.length) throw new Error('全局、钉住和超级面板快捷键不能相同');
+        const activeKeys = [requested.globalHotkey, requested.pinHotkey, requested.superPanelHotkey, requested.actionHotkey].filter(Boolean).map(key => key.toLowerCase());
+        if (new Set(activeKeys).size !== activeKeys.length) throw new Error('全局、钉住、超级面板和操作助手快捷键不能相同');
         if (Object.prototype.hasOwnProperty.call(settings, 'autoStart') && typeof settings.autoStart !== 'boolean') throw new Error('开机自启动选项必须为布尔值');
-        const hotkeysChanged = Object.entries({ globalHotkey: 'global', pinHotkey: 'pin', superPanelHotkey: 'panel' }).some(([key, role]) => {
+        const hotkeysChanged = Object.entries({ globalHotkey: 'global', pinHotkey: 'pin', superPanelHotkey: 'panel', actionHotkey: 'action' }).some(([key, role]) => {
             if (!Object.prototype.hasOwnProperty.call(settings, key)) return false;
             const binding = hotkeyController?.bindings.get(role);
             // 未变且仍生效的组合键不重注册；已失效的绑定允许用户按原值重试保存。
@@ -3183,7 +3252,7 @@ ipcMain.handle('save-settings', (event, settings) => {
             }
         };
         const savedSettings = hotkeysChanged && !mergedAcceptance ? hotkeyController.transaction(() => {
-            for (const [register, key] of [[registerGlobalShortcut, requested.globalHotkey], [registerPinShortcut, requested.pinHotkey], [registerSuperPanelShortcut, requested.superPanelHotkey]]) {
+            for (const [register, key] of [[registerGlobalShortcut, requested.globalHotkey], [registerPinShortcut, requested.pinHotkey], [registerSuperPanelShortcut, requested.superPanelHotkey], [registerActionShortcut, requested.actionHotkey]]) {
                 if (!register(key)) throw new Error(`快捷键 ${key || '(空)'} 注册失败，可能已被其他程序占用；原设置保持不变。`);
             }
             return persist();
@@ -4998,6 +5067,11 @@ app.whenReady().then(async () => {
 
         // 注册钉住快捷键
         registerPinShortcut(settings.pinHotkey);
+        if (settings.actionHotkey && !registerActionShortcut(settings.actionHotkey)) {
+            mainWindow.webContents.once('dom-ready', () => sendRendererEvent('notify', {
+                title: '操作助手快捷键未生效', message: '请检查组合键是否已被占用，再到设置中重新保存。', type: 'warning'
+            }));
+        }
 
         // 启动鼠标监控（右键长按）
         if (process.platform === 'win32') {
@@ -5097,6 +5171,7 @@ app.on('before-quit', event => {
     stopMouseMonitor();
     closeTextSnippetWatchers();
     studioService?.close();
+    studioPictures.close();
     assistant.stop();
     activeWorkflow?.abort();
     openCodeRuntime.stop();

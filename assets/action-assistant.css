@@ -1,0 +1,54 @@
+#action-desk {margin:auto;width:min(654px,94vw);max-height:91vh;box-sizing:border-box;overflow:auto;padding:22px 24px;border:1px solid #d9e2f2;border-radius:18px;background:#fff;color:#20304d;box-shadow:0 22px 84px #13295044;text-align:left;font:14px/1.55 "Microsoft YaHei",sans-serif}
+#action-desk::backdrop {background:#11213b66}
+#action-desk header,#action-desk footer,#action-desk .desk-row,#desk-chips {display:flex;align-items:center;gap:9px}
+#action-desk header {margin-bottom:16px}
+#desk-title {font-size:19px;flex:none}
+#action-desk :is(small,#desk-files) {font-size:12px;color:#526582}
+#desk-model,#desk-files {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#desk-model {text-align:right}
+#action-desk :is(button,input,textarea,select) {box-sizing:border-box;font:inherit;padding:8px 11px;border-radius:9px;border:1px solid #cbd7ea;background:white;color:inherit;margin:0;min-width:0}
+#action-desk button {cursor:pointer;color:#254b96;flex:none}
+#action-desk button:is(:hover,[aria-pressed=true]) {border-color:#6985e7;background:#eaf1ff}
+#action-desk button.primary {background:#3259cc;color:white;border-color:transparent}
+#action-desk button.primary:hover {background:#2344ab}
+#action-desk button:disabled {opacity:.5;cursor:default}
+#action-desk #desk-close {border:0;font-size:21px;line-height:1}
+#action-desk :focus-visible {outline:2px solid #5475eb;outline-offset:1px}
+#action-desk #desk-goal {flex:1;background:#f7faff;font-size:15px}
+#action-desk .desk-row {margin:14px 0 6px}
+#action-desk textarea {width:100%;resize:vertical;margin-top:8px}
+#action-desk #desk-chips {flex-wrap:wrap;margin:12px 0;max-height:106px;overflow:auto}
+#action-desk #desk-chips button {padding:5px 10px;font-size:13px;border-radius:18px;border-color:#cfdcf8}
+#desk-preview,#desk-result {padding:13px 16px;background:#f3f7fe;border-radius:12px;overflow-wrap:anywhere}
+#desk-preview ol {padding-left:22px;margin:4px 0}
+#desk-preview li {padding:3px}
+#desk-preview li::marker {color:#315dcc;font-weight:600}
+#desk-result {white-space:pre-wrap;max-height:170px;overflow:auto;user-select:text;margin:8px 0;font:14px/1.6 monospace}
+#desk-status {font-size:13px;overflow-wrap:anywhere;color:#33517e}
+#action-desk footer {border-top:1px solid #e7ecf5;justify-content:flex-end;flex-wrap:wrap;padding-top:14px;margin-top:12px}
+#action-desk #desk-reveal {margin-right:auto}
+#action-desk .sheet-fields,#studio-chain .sheet-fields {display:flex;gap:8px;flex-wrap:wrap;align-items:center;flex-basis:100%;margin-top:6px}
+#action-desk .sheet-fields label,#studio-chain .sheet-fields label {display:flex;flex-direction:column;gap:3px;font-size:12px;color:#425270}
+#action-desk .sheet-fields input:not([type=checkbox]),#studio-chain .sheet-fields input:not([type=checkbox]) {width:142px;padding:7px}
+.sheet-fields input[type=checkbox] {align-self:center}
+.sheet-fields small {flex-basis:100%}
+#studio #studio-action-entry {display:flex;align-items:center;gap:10px;color:#2858b3;text-align:left}
+#studio #studio-action-entry svg {width:18px;height:18px;fill:currentColor}
+
+#desk-tools {display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+#action-desk #desk-tools button,#action-desk #desk-panel button {padding:5px 9px;font-size:13px;border-color:transparent;background:#f0f5fc}
+#action-desk #desk-tools button[aria-pressed=true],#action-desk #desk-panel button:hover {background:#dfeaff;color:#1f4399}
+#desk-develop {margin-left:auto!important}
+#desk-panel {padding:10px 12px;max-height:245px;overflow:auto;overflow-wrap:anywhere;background:#f9fbff;border:1px solid #dfe7f6;border-radius:10px}
+#desk-panel article {display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:7px 0}
+#desk-panel article+article {border-top:1px solid #dfe7f6}
+#desk-panel article>div,#desk-panel article>small,#desk-panel article>label {flex:1;min-width:145px}
+#desk-panel small {display:block;line-height:1.6}
+#desk-panel .interrupted strong {color:#a84a14}
+#desk-panel>small {margin-bottom:7px}
+#desk-panel>p {font-size:13px;color:#486187}
+#desk-panel img {max-width:54px;max-height:54px;object-fit:contain}
+
+#action-desk:has(#desk-panel:not([hidden])) #desk-chips,#action-desk:has(#desk-panel:not([hidden])) #desk-preview,#action-desk:has(#desk-panel:not([hidden])) footer {display:none}
+#desk-panel article button {margin:2px!important}
+#action-desk #desk-panel>button {margin:3px}

@@ -9,6 +9,7 @@
 ## 项目规则
 
 - Windows 优先，PowerShell，文件使用 UTF-8；保留原生 Electron/HTML/JavaScript 架构。
+- 本地 Windows 公开目录打包前读取 $windows-health-triage 的 references/build-retention.md，捕获 package-local.js 最终成功回执。打包和本轮验收均成功后按该技能自动登记并轮换，保留最近三次成功构建、在用或被引用的版本和交付件。技能不可用或验证失败时保留现场，不清空 dist，不在 CI 或发布流程执行本地清理。
 - 效率工具是主框架，Python 管理是独立子系统；不要拼接两套主进程或引入另一套账号、设置、更新器。
 - 只维护本项目；来源 sanrenjz-tools 与 yuhanbopy-lh 不得被构建、测试或迁移修改。
 - 提交推送须经用户明确授权，推送前扫描准确的 Git 公开范围并核对私有插件排除；所有打包命令必须使用 --publish never。GitHub Actions 仅在四个目标的构建、隐私检查和隔离运行验收通过后发布 Release；稳定版本正常发布并设为 Latest，只有显式先行版本号才标记预览；不自动修改版本或启用更新器，不删除或覆写已发布标签和资产。

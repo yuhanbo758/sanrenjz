@@ -9,3 +9,7 @@ body.file-hover::after {content:"松开以选择文件处理方式";position:fix
 #file-actions .file-summary,#file-actions p,#file-actions small {font-size:12px;color:#50657e;line-height:1.5}
 #file-actions .file-summary {margin:5px 0 10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #file-actions p {margin:12px 0 0}
+
+#file-actions .file-ask {display:flex;gap:8px;margin-bottom:12px}
+#file-actions .file-ask input {flex:1;min-width:0;font:inherit;padding:8px;color:#203653;background:white;border:1px solid #bed2ee;border-radius:8px}
+#file-actions #file-assist {background:#315dcc;color:white;padding:7px 12px}

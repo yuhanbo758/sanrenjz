@@ -37,7 +37,10 @@
             border: 1px solid rgba(255, 255, 255, 0.3);
         }
 
+        #search-assist {flex:none;border:1px solid #ffffff65;background:#ffffff19;color:white;border-radius:8px;padding:0 12px;cursor:pointer}
+        #search-assist:hover {background:#ffffff33}
         .search-header {
+            display:flex;gap:10px;
             padding: 16px 20px;
             background: linear-gradient(135deg, var(--primary-color) 0%, #10239e 100%);
             color: white;
@@ -313,6 +316,7 @@
 <body>
     <div class="search-header">
         <input type="text" class="search-input" placeholder="搜索插件..." id="search-input" autofocus>
+        <button id="search-assist" title="将输入内容带到操作助手 · Ctrl + Enter">AI 操作 <small>Ctrl ↵</small></button>
     </div>
     
     <div class="results-container" id="results-container">
@@ -723,6 +727,7 @@
                 case 'Enter':
                     e.preventDefault();
                     if (e.repeat) return;
+                    if (e.ctrlKey || e.metaKey) return openAssistant();
                     if (searchFrame) flushSearch();
                     selectResult();
                     break;
@@ -837,6 +842,18 @@
         }
 
         // 隐藏窗口（考虑钉住状态）
+        let openingAssistant = false;
+        async function openAssistant() {
+            if (openingAssistant || isComposing) return;
+            openingAssistant = true;
+            try {
+                const result = await ipcRenderer.invoke('host:files', [], {id:'assistant', goal:searchInput.value.trim()});
+                if (!result.success) throw Error(result.error);
+                if (!isPinned) await ipcRenderer.invoke('hide-search-window', {restoreFocus:false});
+            } catch (error) { showNotification(error.message, 'error'); }
+            finally { openingAssistant = false; }
+        }
+        document.getElementById('search-assist').onclick = openAssistant;
         async function hideWindow(force = false) {
             try {
                 if (force || !isPinned) {

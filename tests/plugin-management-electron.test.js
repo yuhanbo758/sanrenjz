@@ -2,12 +2,12 @@ const { app, BrowserWindow, globalShortcut, session } = require('electron');
 process.on('uncaughtException', error => { console.error(error); app.exit(1); });
 const assert = require('assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { PluginCatalog } = require('../app/plugin-catalog');
 const RealManager = require('../app/software_manager');
 
-const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'tools-management-ui-'));
+const temp = process.env.SJZ_TEST_PROFILE;
+assert(temp, '请使用 tests/isolated-electron-runner.cjs 启动');
 const output = path.resolve(__dirname, '../dist/plugin-management-validation');
 fs.mkdirSync(output, { recursive: true });
 process.env.SANRENJZ_USER_DATA = temp;
@@ -196,8 +196,4 @@ require('../main');
     console.error(error);
     fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify({ success: false, error: error.stack || String(error), isolatedProfile: true, hidden: true }, null, 2));
     app.exit(1);
-});
-
-app.once('quit', () => {
-    try { fs.rmSync(temp, { recursive: true, force: true }); } catch (_) { }
 });

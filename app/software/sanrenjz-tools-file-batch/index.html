@@ -61,6 +61,12 @@ td .arrow{color:var(--faint);margin:0 6px}
 ::-webkit-scrollbar{width:8px;height:8px}
 ::-webkit-scrollbar-track{background:transparent}
 ::-webkit-scrollbar-thumb{background:#e0c9b8;border-radius:4px}
+#rnDialog{margin:auto;background:var(--surface);color:var(--ink);border:1px solid var(--border);border-radius:14px;width:min(800px,92vw);padding:20px}
+#rnDialog::backdrop{background:#20110b55}
+#rnDialog .btn-row{align-items:center;justify-content:space-between}
+#rnDialog select{width:100%;margin:12px 0}
+#rnDialog pre{overflow:auto;max-height:38vh;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;font:13px/1.8 var(--mono)}
+#rnDialog p{color:var(--muted);margin:12px 0}
 </style>
 </head>
 <body>
@@ -96,6 +102,7 @@ td .arrow{color:var(--faint);margin:0 6px}
       <div class="btn-row">
         <button class="btn primary" id="rnPreview">预览重命名</button>
         <button class="btn danger" id="rnExec" disabled>执行重命名</button>
+        <button class="btn" id="rnHistory">撤销与恢复</button>
         <span class="meta">规则变化后需重新预览</span>
       </div>
       <div class="table-wrap" id="rnTable"><div class="empty"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 7h6l2 2h10v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V5"/></svg><span>添加文件并预览后将显示重命名清单</span></div></div>
@@ -110,5 +117,12 @@ td .arrow{color:var(--faint);margin:0 6px}
   </div>
 </main>
 <div class="toast" id="toast"></div>
+<dialog id="rnDialog" aria-label="撤销与恢复">
+  <div class="btn-row"><strong>撤销与恢复 · 最近 5 批改名</strong><button id="rnClose" class="btn">关闭</button></div>
+  <select id="rnRecords" aria-label="选择批次" class="sel"></select>
+  <pre id="rnUndoPlan"></pre>
+  <p id="rnNotice" role="status"></p>
+  <div class="btn-row"><button id="rnForget" class="btn">清空记录</button><button id="rnRestore" class="btn primary">恢复原名</button></div>
+</dialog>
 <script src="renderer.js"></script>
 </body></html>

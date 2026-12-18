@@ -430,7 +430,7 @@ function searchWindowLifecycleFixture() {
     }
     const context = vm.createContext({
         searchWindow: null, BrowserWindow: FixtureWindow, getIconPath: () => 'fixture-icon',
-        process: { platform: 'darwin' }, searchPluginLaunchHandoffs: new WeakMap(),
+        process: { platform: 'darwin' }, searchPluginLaunchHandoffs: new WeakMap(), fileTransfers: new WeakSet(),
         remoteMain: null, getResourcePath: () => 'fixture-search-window.html',
         fs: { existsSync: () => true }, isPinned: false, macTextInsertion: null,
         restoreFocusToLastActiveWindow: () => restored++, console: { log() {} }
@@ -454,6 +454,18 @@ test('旧搜索窗口延迟 blur 不关闭新搜索窗口或恢复旧焦点', ()
     assert.equal(fixture.restored(), 1);
 });
 
+test('传递文件时暂缓搜索窗口失焦关闭，传递结束后恢复原行为', () => {
+    const fixture = searchWindowLifecycleFixture();
+    fixture.context.fileTransfers.add(fixture.current);
+    fixture.current.emit('blur');
+    assert.deepEqual(fixture.closed, []);
+    assert.equal(fixture.restored(), 0);
+    fixture.context.fileTransfers.delete(fixture.current);
+    fixture.current.emit('blur');
+    assert.deepEqual(fixture.closed, [fixture.current]);
+    assert.equal(fixture.restored(), 1);
+});
+
 test('旧搜索窗口延迟 closed 不清空新窗口引用或其钉住状态', () => {
     const fixture = searchWindowLifecycleFixture();
     fixture.context.isPinned = true;
@@ -469,11 +481,18 @@ test('搜索页面延迟失焦：执行中或已恢复焦点时保留窗口，�
     const source = fs.readFileSync(path.resolve(__dirname, '../search-window.html'), 'utf8');
     const start = source.indexOf("window.addEventListener('blur',");
     const end = source.indexOf('// 监听主进程发送的钉住状态变化', start);
-    let onBlur, delayed, hides = 0, focused = false;
+    let onBlur, delayed, hides = 0, focused = false, choosingFiles = false;
     const context = vm.createContext({
         window: { addEventListener(_name, fn) { onBlur = fn; } },
         setTimeout(fn, ms) { assert.equal(ms, 200); delayed = fn; },
-        isPinned: false, isExecuting: false, document: { hasFocus: () => focused },
+        isPinned: false, isExecuting: false,
+        document: {
+            hasFocus: () => focused,
+            querySelector(selector) {
+                assert.equal(selector, '#file-actions[open]');
+                return choosingFiles ? {} : null;
+            }
+        },
         hideWindow: () => hides++
     });
     vm.runInContext(source.slice(start, end), context);
@@ -483,6 +502,8 @@ test('搜索页面延迟失焦：执行中或已恢复焦点时保留窗口，�
     assert.equal(hides, 0);
     onBlur(); focused = false; context.isPinned = true; delayed();
     assert.equal(hides, 0);
-    onBlur(); context.isPinned = false; delayed();
+    onBlur(); context.isPinned = false; choosingFiles = true; delayed();
+    assert.equal(hides, 0);
+    onBlur(); choosingFiles = false; delayed();
     assert.equal(hides, 1);
 });

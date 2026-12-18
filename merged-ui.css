@@ -1,7 +1,3 @@
-#rust-toolbar:not([hidden]) {display:flex;align-items:center;flex-wrap:wrap;margin:12px 24px 4px;gap:12px;padding:16px;background:white;border-radius:12px;border:1px solid #dfe7f0}
-#rust-toolbar small {color:#506582}
-#rust-toolbar button {padding:8px 14px;font:inherit;border-radius:8px;border:1px solid #b6cde5;background:#eff6ff;color:#155cae;cursor:pointer}
-#rust-toolbar #studio-rust {background:#1363b4;color:white}
 #rust-source,#studio-existing-source {overflow:auto;max-height:34vh;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .engine-nav {display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:6px 18px;min-height:42px;box-sizing:border-box}
 .engine-tab,.engine-nav button,#merge-python button,dialog.merge-dialog button {font:inherit;cursor:pointer;border:1px solid #d9e2ed;border-radius:7px;padding:8px 14px;background:#fff;color:#233750}
@@ -12,6 +8,22 @@
 .python-state {font-size:12px;color:#1765a8}
 .merge-dialog {border:1px solid #dde4ec;border-radius:14px;padding:24px;max-width:min(760px,88vw);width:620px;max-height:82vh;overflow:auto;box-shadow:0 20px 70px #18385535;color:#26394f}
 .merge-dialog::backdrop {background:#172a4266}
+#python-details-dialog {width:min(800px,90vw);max-width:90vw;padding:0;overflow:hidden}
+#python-details-dialog[open] {display:flex;flex-direction:column}
+#python-details-dialog .dialog-top {padding:16px 20px;border-bottom:1px solid #e3e9f1;flex:none}
+#python-details-dialog .dialog-top h2 {margin:0 auto 0 0;font-size:17px}
+#python-details-dialog .detail-actions button {font-size:13px;line-height:18px;padding:6px 13px;border:1px solid #d9e2ed}
+#python-details-dialog .detail-actions button:hover {border-color:#1765a8;background:#eef6ff;color:#1765a8}
+#python-details-content {overflow:auto;overflow-wrap:anywhere;user-select:text;padding:20px 24px 24px}
+.python-summary h1 {font-size:21px;margin:0 0 6px}
+.python-summary p {margin:6px 0}
+.python-path {font-size:12px;line-height:1.6;color:#63758c;margin-bottom:16px}
+#python-details-content .plugin-doc-content > :first-child {margin-top:0}
+#python-details-content .plugin-doc-content > :last-child {margin-bottom:0}
+#python-details-content .plugin-doc-content p {font:inherit;color:inherit}
+#python-details-content .plugin-doc-content h2 {font-size:18px;margin:1.2em 0 .6em}
+#python-details-content .plugin-doc-content h2:first-child {margin-top:0}
+#python-details-content .plugin-doc-content pre {background:#0f172a;white-space:pre;max-height:none}
 .merge-dialog h2 {margin:0 0 16px;font-size:20px}
 .merge-dialog .dialog-top {display:flex;align-items:center;justify-content:space-between;gap:16px}
 .merge-dialog .dialog-top button {padding:3px 9px;border:0;font-size:22px}
@@ -209,3 +221,4 @@ body {font-family:'Segoe UI','Microsoft YaHei UI','Microsoft YaHei',system-ui,sa
 .market-card .market-primary {background:#1764a5;color:white;border-color:#1764a5}
 .market-card .market-type {font-size:12px;color:#365f84}
 #market-download-url {box-sizing:border-box;width:100%;padding:8px 10px;margin:8px 0}
+#merge-rust p {overflow-wrap:anywhere;user-select:text}#rust-feedback {color:#27649c}

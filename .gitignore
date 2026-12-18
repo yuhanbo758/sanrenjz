@@ -126,6 +126,7 @@ security-review.md
 /app/software/sanrenjz-tools-mail/
 /app/software/sanrenjz-tools-task-planner/
 /app/python-software/big_qmt_bridge_launcher/
+/app/python-software/ai_position_manager/
 
 # 新插件必须显式分类，只有公开清单允许进入 Git
 /app/software/*

@@ -1,0 +1,37 @@
+.picture-strip {display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:9px 0}
+.picture-strip:empty {display:none}
+#action-desk .picture-strip button:has(canvas),#studio .picture-strip button:has(canvas) {display:flex;gap:5px;align-items:flex-start;padding:3px 6px;border-radius:9px;background:#f5f8fe;color:#46597b;border:1px solid #d7e2f5;font-size:16px}
+.picture-strip canvas {width:48px;height:38px}
+#picture-row {margin:auto;padding:20px 24px;width:min(880px,94vw);max-height:94vh;box-sizing:border-box;border:1px solid #d9e2f2;border-radius:16px;color:#20304d;background:white;font:14px/1.55 "Microsoft YaHei",sans-serif;overflow:auto}
+#picture-row::backdrop {background:#11213b80}
+#picture-row [hidden]{display:none!important}
+#picture-row :is(header,footer,.row-fields) {display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+#picture-row header{justify-content:space-between;font-size:18px}
+#picture-row footer{justify-content:flex-end}
+#picture-row p {margin:8px 0 12px;color:#46597b}
+#picture-row :is(button,input) {padding:7px 11px;margin:0;border:1px solid #c9d6ea;border-radius:9px;font:inherit;background:white;color:#244b9a}
+#picture-row input{width:86px}
+#picture-row button {cursor:pointer}
+#picture-row button:hover {background:#edf3ff}
+#picture-row button:disabled {opacity:.45;cursor:default}
+#picture-row [data-id=save]{color:white;background:#3259cc;border-color:#3259cc}
+#picture-row [data-id=close]{border:none;font-size:21px;line-height:1}
+#picture-row .row-scroll {max-height:54vh;overflow:auto;background:#edf2f9;border:1px solid #d6dfec;margin-bottom:15px}
+#picture-row canvas {display:block;max-width:100%;height:auto;margin:auto}
+#picture-row .row-original {width:fit-content;max-width:100%;position:relative;margin:auto;cursor:crosshair;touch-action:none}
+#picture-row .row-mark {position:absolute;left:0;right:0;background:#f7344a38;box-shadow:inset 0 1px #df2539,inset 0 -1px #df2539;pointer-events:none}
+#desk-result.ai-markdown,#studio-history .ai-markdown {white-space:normal;line-height:1.75;font:14px/1.75 "Microsoft YaHei",sans-serif;overflow-wrap:anywhere;color:#223659}
+#desk-result.ai-markdown{max-height:36vh}
+.ai-markdown :is(h1,h2,h3,h4){font-size:1.12em;margin:.9em 0 .35em}
+.ai-markdown h1 {font-size:1.3em}
+.ai-markdown :is(p,pre,ol,ul,blockquote){margin:.5em 0}
+.ai-markdown :is(ol,ul){padding-left:1.7em}
+.ai-markdown blockquote {border-left:3px solid #a2b4da;padding-left:12px;color:#526582}
+.ai-markdown code {background:#e3ebf8;border-radius:4px;padding:2px 4px;white-space:pre-wrap}
+.ai-markdown pre {background:#fff;border-radius:8px;padding:10px;white-space:pre-wrap}
+.ai-markdown pre code{background:none;padding:0}
+.ai-markdown>:first-child {margin-top:0}
+.ai-markdown>:last-child {margin-bottom:0}
+.ai-markdown table,.plugin-doc-content table {display:block;overflow-x:auto;border-collapse:collapse;margin:10px 0}
+.ai-markdown :is(th,td),.plugin-doc-content :is(th,td) {border:1px solid #cad7e8;text-align:left;padding:5px 10px;min-width:70px}
+.ai-markdown th,.plugin-doc-content th {background:#e6effb}

@@ -9,7 +9,9 @@ if (path.dirname(testFile) !== __dirname || !allowed.has(path.basename(testFile)
 const logFile = path.join(root, 'dist', `legacy-${path.basename(testFile)}.log`);
 fs.mkdirSync(path.dirname(logFile), { recursive: true });
 const log = fs.createWriteStream(logFile, { flags: 'w' });
-const env = { ...process.env, SANRENJZ_TEST_HIDDEN: '1' };
+const parent = fs.realpathSync(require('os').tmpdir());
+const profile = fs.mkdtempSync(path.join(parent, 'sjz-隔离测试-'));
+const env = { ...process.env, SANRENJZ_TEST_HIDDEN: '1', SJZ_TEST_PROFILE: profile };
 delete env.ELECTRON_RUN_AS_NODE;
 // Windows GUI 程序从 PowerShell 调用可能提前返回；Node close 才代表测试真正结束。
 const child = spawn(require('electron'), [testFile], { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -34,4 +36,8 @@ child.on('close', (code, signal) => {
     console.log(tail.split(/\r?\n/).filter(Boolean).slice(-26).join('\n'));
     console.log(JSON.stringify({ test: path.basename(testFile), exitCode, signal, timedOut, logFile }));
     process.exitCode = exitCode;
+    // 仅在原生子进程正常结束并关闭文件句柄后清理本次分配的目录。
+    if (!timedOut && code !== null && path.dirname(profile) === parent && fs.realpathSync(profile) === profile) {
+        fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 80 });
+    }
 });
